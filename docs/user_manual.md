@@ -12,7 +12,8 @@ Both ways read and write the same file, so you can switch between them at any
 time. As the solver grows, new options will be added here.
 
 > **Status:** the solver currently reads three options: `project_name`,
-> `box_regions` and `domain` (with its `box_region` and `ruler_divisions`). The list of options below is complete for the
+> `box_regions` and `domain` (with its `box_region`, and `ruler_divisions` in
+> its `visualization_settings`). The list of options below is complete for the
 > current version.
 
 ---
@@ -63,7 +64,7 @@ The window has three parts, from left to right:
 | Part | What it is |
 |---|---|
 | **Project tree** | the contents of the configuration file, as a tree. Click an item to edit it |
-| **Settings Editor** | the settings of the item selected in the project tree |
+| **Settings Editor** | the settings of the item selected in the project tree, in two groups: **Simulation Settings** (top) and **Visualization Settings** (bottom) |
 | **3D view** | the **domain** box with its ruler (always), and the **selected box region** with thick red edges. The other box regions are not drawn, so the view stays clear; click one in the project tree to see it |
 
 The **status bar** at the bottom says what happened, and, in red, why a change
@@ -83,6 +84,42 @@ regions under Regions) or as settings in the Settings Editor (the name and the
 size of a box region). Regions only holds the box regions, so when you click it
 the Settings Editor is empty. Click the small arrow next to Regions to fold or
 unfold the list; it starts unfolded.
+
+**Simulation Settings and Visualization Settings.** Every setting is one of
+two kinds, and the Settings Editor shows them in two groups:
+
+| Group | What its settings do | In the configuration file |
+|---|---|---|
+| **Simulation Settings** (top) | change the **simulation** (for example which box is the domain) | directly inside the option, as before |
+| **Visualization Settings** (bottom) | only change what you **see in the 3D view**; the simulation is the same with any value (for example the ruler divisions) | inside a `visualization_settings` object, within the option they belong to |
+
+For example the domain has one setting of each kind:
+
+```json
+"domain": {
+    "box_region": "tank",
+    "visualization_settings": {
+        "ruler_divisions": 10
+    }
+}
+```
+
+`visualization_settings` can always be left out: every visualization setting
+has a default value. An item without visualization settings shows "This item
+has no visualization settings." in that group.
+
+**Options that must have visualization settings.** Some options always have
+visualization settings. Currently this is only `domain`. When a configuration
+file has one of these options but leaves out some of its visualization settings
+(or the whole `visualization_settings`), the program **adds them with their
+default values** while reading the file, so the option is always complete:
+
+- in the window, the title shows `*` (unsaved changes) and the status bar lists
+  what was added, for example
+  `domain > visualization_settings > ruler_divisions = 10`. Save the file to
+  write them into it. Nothing is written until you save;
+- the solver and the 3D viewer use the default values and do not change the
+  file.
 
 **How editing works**
 
@@ -186,9 +223,9 @@ tell you what the box is.
 
 **B. By two corners**
 
-| Key | Meaning |
-|---|---|
-| `lower_limit` | the corner with the smallest x, y and z |
+| Key           | Meaning                                                                                                        |
+| ------------- | -------------------------------------------------------------------------------------------------------------- |
+| `lower_limit` | the corner with the smallest x, y and z                                                                        |
 | `upper_limit` | the opposite corner with the largest x, y and z. Each coordinate must be greater than the one in `lower_limit` |
 
 Whichever way you use, the solver works out the other values for you.
@@ -271,19 +308,19 @@ The boxes are kept in the same order as in the file (the first one is box 0).
 
 | | |
 |---|---|
-| **Type** | a group of two settings: `box_region` and `ruler_divisions` |
+| **Type** | a group of settings: `box_region` (simulation) and `visualization_settings` > `ruler_divisions` (visualization) |
 | **Required** | no (default: no domain) |
-| **In the window** | project tree > **Domain** > Box region, Ruler divisions |
-| **Example** | `"domain": { "box_region": "tank", "ruler_divisions": 10 }` |
+| **In the window** | project tree > **Domain** > Simulation Settings > Box region; Visualization Settings > Ruler divisions |
+| **Example** | `"domain": { "box_region": "tank", "visualization_settings": { "ruler_divisions": 10 } }` |
 
 The domain is the region of space where the simulation happens. You define it
 in two steps: first describe the box in `box_regions`, then give its name to
 the domain. The box stays in `box_regions` too.
 
-| Setting | Meaning |
-|---|---|
-| `box_region` | **required**. The `name` of one of the boxes in `box_regions`. The name must match exactly, including upper and lower case letters |
-| `ruler_divisions` | optional, default `10`. A whole number from 1 to 100: in how many equal parts the ruler of the domain is cut (see below) |
+| Setting | Kind | Meaning |
+|---|---|---|
+| `box_region` | simulation | **required**. The `name` of one of the boxes in `box_regions`. The name must match exactly, including upper and lower case letters |
+| `visualization_settings` > `ruler_divisions` | visualization | optional, default `10`. A whole number from 1 to 100: in how many equal parts the ruler of the domain is cut (see below) |
 
 **The ruler.** The domain box is always drawn in 3D with a **ruler** along the
 three edges that start at its lower corner (`lower_limit`): one along x, one
@@ -296,10 +333,11 @@ on, or many divisions), some labels are hidden until you zoom in or turn the
 view; the coordinates at the two ends of each edge come first, and all the tick
 marks stay drawn.
 
-**In the window:** click **Domain** in the project tree. Choose a box region in
-the **Box region** list, or **(none)** for no domain, and set **Ruler
-divisions** (it can be changed only when there is a domain). The chosen box
-region is marked "(domain)" under Regions.
+**In the window:** click **Domain** in the project tree. In **Simulation
+Settings**, choose a box region in the **Box region** list, or **(none)** for
+no domain; the chosen box region is marked "(domain)" under Regions. In
+**Visualization Settings**, set **Ruler divisions** (it can be changed only
+when there is a domain).
 
 ![Domain selected: choose one of the box regions and the ruler divisions](images/ui_domain.png)
 
@@ -310,7 +348,9 @@ region is marked "(domain)" under Regions.
     "project_name": "dam_break_3d",
     "domain": {
         "box_region": "tank",
-        "ruler_divisions": 10
+        "visualization_settings": {
+            "ruler_divisions": 10
+        }
     },
     "box_regions": [
         {
@@ -328,7 +368,8 @@ region is marked "(domain)" under Regions.
 ```
 
 The domain can be any of the boxes, and `domain` can be written before or after
-`box_regions` in the file. `ruler_divisions` can be left out:
+`box_regions` in the file. `visualization_settings` (or the `ruler_divisions`
+inside it) can be left out:
 
 ```json
 "domain": { "box_region": "tank" }
@@ -352,7 +393,9 @@ the window (File > Open) show them when they read the file.
 | A box has no `name` | `box_regions[<n>]: the box has no "name"` | Add a `"name"` to the box. `<n>` is the position of the box, starting at 0. |
 | Two boxes have the same `name` | `box_regions[<n>]: the name "<name>" is already used by box_regions[<m>]` | Rename one of the two boxes. |
 | `box_region` names a box that does not exist (or the case is different, e.g. `"Tank"` for `"tank"`) | `domain: there is no box named "<name>" in box_regions` | Use the exact name of one of the boxes. |
-| `domain` is written as a name, e.g. `"domain": "tank"` (the old form) | `domain: must be written as { "box_region": "<box name>", "ruler_divisions": 10 }` | Write `"domain": { "box_region": "tank" }`. |
+| `domain` is written as a name, e.g. `"domain": "tank"` (the old form) | `domain: must be written as { "box_region": "<box name>" }` | Write `"domain": { "box_region": "tank" }`. |
+| `ruler_divisions` is written next to `box_region` instead of inside `visualization_settings` | `domain: "ruler_divisions" only changes the 3D view, so it goes inside "visualization_settings": ...` | Move it: `"visualization_settings": { "ruler_divisions": 10 }`. |
+| `visualization_settings` is not written between braces, e.g. `"visualization_settings": 10` | `domain: "visualization_settings" must be written between braces, e.g. { "ruler_divisions": 10 }` | Write `"visualization_settings": { "ruler_divisions": 10 }`. |
 | `domain` has no `box_region` | `domain: "box_region" is missing` | Add `"box_region": "<box name>"`. |
 | `box_region` is not text, e.g. `"box_region": 3` | `domain: "box_region" must be the name of a box in box_regions (text)` | Write the box name in double quotes. |
 | `ruler_divisions` is 0, negative, more than 100, has decimals or is text | `domain: "ruler_divisions" must be a whole number from 1 to 100` | Write a whole number such as `10`, without quotes. |

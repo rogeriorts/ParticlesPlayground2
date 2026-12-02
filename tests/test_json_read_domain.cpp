@@ -140,7 +140,7 @@ TEST_CASE("solver rejects a domain that does not name an existing box")
     }
     SECTION("box_region is missing")
     {
-        configuration["domain"] = {{"ruler_divisions", 4}};
+        configuration["domain"] = {{"visualization_settings", {{"ruler_divisions", 4}}}};
         CHECK_THROWS_WITH(read_into(solver, configuration, "no_box_region"),
                           ContainsSubstring("\"box_region\" is missing"));
     }
@@ -148,8 +148,7 @@ TEST_CASE("solver rejects a domain that does not name an existing box")
     {
         configuration["domain"] = "tank";
         CHECK_THROWS_WITH(read_into(solver, configuration, "old_form"),
-                          ContainsSubstring("domain") && ContainsSubstring("box_region") &&
-                              ContainsSubstring("ruler_divisions"));
+                          ContainsSubstring("domain") && ContainsSubstring("box_region"));
     }
     SECTION("there are no box regions at all")
     {
@@ -201,14 +200,20 @@ TEST_CASE("the ruler of the domain has 10 divisions unless ruler_divisions says 
     }
     SECTION("given")
     {
-        configuration["domain"] = {{"box_region", "tank"}, {"ruler_divisions", 4}};
+        configuration["domain"] = {
+            {"box_region", "tank"},
+            {"visualization_settings", {{"ruler_divisions", 4}}},
+        };
         CHECK(read_configuration(configuration, "ruler_given").get_domain_ruler_divisions() == 4);
     }
     SECTION("the limits are allowed")
     {
-        configuration["domain"] = {{"box_region", "tank"}, {"ruler_divisions", 1}};
+        configuration["domain"] = {
+            {"box_region", "tank"},
+            {"visualization_settings", {{"ruler_divisions", 1}}},
+        };
         CHECK(read_configuration(configuration, "ruler_one").get_domain_ruler_divisions() == 1);
-        configuration["domain"]["ruler_divisions"] =
+        configuration["domain"]["visualization_settings"]["ruler_divisions"] =
             ParticlesPlaygroundConfiguration::max_ruler_divisions;
         CHECK(read_configuration(configuration, "ruler_max").get_domain_ruler_divisions() ==
               ParticlesPlaygroundConfiguration::max_ruler_divisions);
@@ -223,27 +228,27 @@ TEST_CASE("ruler_divisions must be a whole number from 1 to 100")
 
     SECTION("zero")
     {
-        configuration["domain"]["ruler_divisions"] = 0;
+        configuration["domain"]["visualization_settings"]["ruler_divisions"] = 0;
         CHECK_THROWS_WITH(read_configuration(configuration, "ruler_zero"), rule);
     }
     SECTION("negative")
     {
-        configuration["domain"]["ruler_divisions"] = -3;
+        configuration["domain"]["visualization_settings"]["ruler_divisions"] = -3;
         CHECK_THROWS_WITH(read_configuration(configuration, "ruler_negative"), rule);
     }
     SECTION("too many")
     {
-        configuration["domain"]["ruler_divisions"] = 101;
+        configuration["domain"]["visualization_settings"]["ruler_divisions"] = 101;
         CHECK_THROWS_WITH(read_configuration(configuration, "ruler_too_many"), rule);
     }
     SECTION("not a whole number")
     {
-        configuration["domain"]["ruler_divisions"] = 2.5;
+        configuration["domain"]["visualization_settings"]["ruler_divisions"] = 2.5;
         CHECK_THROWS_WITH(read_configuration(configuration, "ruler_fraction"), rule);
     }
     SECTION("text")
     {
-        configuration["domain"]["ruler_divisions"] = "5";
+        configuration["domain"]["visualization_settings"]["ruler_divisions"] = "5";
         CHECK_THROWS_WITH(read_configuration(configuration, "ruler_text"), rule);
     }
 }
@@ -257,4 +262,99 @@ TEST_CASE("setting the ruler divisions checks the value and changes nothing on e
     CHECK_THROWS_AS(configuration.set_domain_ruler_divisions(0), std::runtime_error);
     CHECK_THROWS_AS(configuration.set_domain_ruler_divisions(101), std::runtime_error);
     CHECK(configuration.get_domain_ruler_divisions() == 7);
+}
+
+TEST_CASE("visualization settings of the domain are inside visualization_settings")
+{
+    json configuration = configuration_with_boxes();
+
+    SECTION("visualization_settings can be left out: every visualization setting has a default")
+    {
+        configuration["domain"] = domain_json("tank");
+        CHECK(read_configuration(configuration, "vis_absent").get_domain_ruler_divisions() == 10);
+    }
+    SECTION("ruler_divisions next to box_region is refused, with a hint")
+    {
+        configuration["domain"] = {{"box_region", "tank"}, {"ruler_divisions", 4}};
+        CHECK_THROWS_WITH(read_configuration(configuration, "vis_misplaced"),
+                          ContainsSubstring("\"ruler_divisions\" only changes the 3D view") &&
+                              ContainsSubstring("visualization_settings"));
+    }
+    SECTION("visualization_settings must be an object")
+    {
+        configuration["domain"] = {{"box_region", "tank"}, {"visualization_settings", 4}};
+        CHECK_THROWS_WITH(read_configuration(configuration, "vis_not_object"),
+                          ContainsSubstring("domain: \"visualization_settings\" must be written "
+                                            "between braces"));
+    }
+}
+
+TEST_CASE("the options that must have visualization settings are listed")
+{
+    CHECK(ParticlesPlaygroundConfiguration::options_with_visualization_settings() ==
+          std::vector<std::string>{"domain"});
+}
+
+TEST_CASE("reading completes missing visualization settings with their default values")
+{
+    json configuration = configuration_with_boxes();
+    std::vector<std::string> added{"left over from before"};
+
+    SECTION("no visualization_settings at all")
+    {
+        configuration["domain"] = domain_json("tank");
+        const auto read = ParticlesPlaygroundConfiguration::read_file(
+            write_temporary(configuration, "complete_absent"), added);
+        CHECK(read.get_domain_ruler_divisions() == 10);
+        CHECK(added ==
+              std::vector<std::string>{"domain > visualization_settings > ruler_divisions = 10"});
+    }
+    SECTION("an empty visualization_settings")
+    {
+        configuration["domain"] = {
+            {"box_region", "tank"},
+            {"visualization_settings", json::object()},
+        };
+        (void)ParticlesPlaygroundConfiguration::read_file(
+            write_temporary(configuration, "complete_empty"), added);
+        CHECK(added ==
+              std::vector<std::string>{"domain > visualization_settings > ruler_divisions = 10"});
+    }
+    SECTION("nothing is missing: nothing is added, and the given value is kept")
+    {
+        configuration["domain"] = {
+            {"box_region", "tank"},
+            {"visualization_settings", {{"ruler_divisions", 3}}},
+        };
+        const auto read = ParticlesPlaygroundConfiguration::read_file(
+            write_temporary(configuration, "complete_full"), added);
+        CHECK(read.get_domain_ruler_divisions() == 3);
+        CHECK(added.empty());
+    }
+    SECTION("no domain in the file: there is nothing to complete")
+    {
+        (void)ParticlesPlaygroundConfiguration::read_file(
+            write_temporary(configuration, "complete_no_domain"), added);
+        CHECK(added.empty());
+    }
+    SECTION("a file with an error leaves the list as it was")
+    {
+        configuration["domain"] = domain_json("missing box");
+        CHECK_THROWS(ParticlesPlaygroundConfiguration::read_file(
+            write_temporary(configuration, "complete_error"), added));
+        CHECK(added == std::vector<std::string>{"left over from before"});
+    }
+}
+
+TEST_CASE("completed visualization settings are written when the file is saved")
+{
+    json configuration = configuration_with_boxes();
+    configuration["domain"] = domain_json("tank");
+    const fs::path path = write_temporary(configuration, "complete_write");
+
+    ParticlesPlaygroundConfiguration::read_file(path).write_file(path);
+
+    std::ifstream file(path);
+    const json written = json::parse(file);
+    CHECK(written.at("domain").at("visualization_settings").at("ruler_divisions") == 10);
 }

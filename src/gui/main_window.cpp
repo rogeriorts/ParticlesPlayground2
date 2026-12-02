@@ -28,6 +28,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QStringList>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -142,13 +143,32 @@ bool save_png(const QImage &image, const QString &path)
     return writer->GetErrorCode() == 0 && QFileInfo::exists(path);
 }
 
-// A page of the Settings Editor: its settings at the top, empty space below
-QWidget *make_page(QWidget *parent, QLayout *settings)
+// A page of the Settings Editor, in two groups (the project standard):
+//   Simulation Settings     (top)    settings that affect the simulation
+//   Visualization Settings  (bottom) settings that only change the 3D view; in the
+//                                    configuration file they are in "visualization_settings"
+// `visualization` may be null: the group then says the item has none. Empty space below.
+QWidget *make_page(QWidget *parent, QLayout *simulation, QLayout *visualization)
 {
     auto *page = new QWidget(parent);
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addLayout(settings);
+
+    auto *simulation_group = new QGroupBox(QObject::tr("Simulation Settings"), page);
+    simulation_group->setLayout(simulation);
+    layout->addWidget(simulation_group);
+
+    auto *visualization_group = new QGroupBox(QObject::tr("Visualization Settings"), page);
+    if (visualization == nullptr)
+    {
+        visualization = new QVBoxLayout();
+        auto *none = new QLabel(QObject::tr("This item has no visualization settings."));
+        none->setEnabled(false); // drawn grayed out: a note, not a setting
+        visualization->addWidget(none);
+    }
+    visualization_group->setLayout(visualization);
+    layout->addWidget(visualization_group);
+
     layout->addStretch(1);
     return page;
 }
@@ -296,32 +316,37 @@ QWidget *MainWindow::build_project_page()
     form->addRow(tr("Name"), project_name_edit);
     connect(project_name_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_project_name_edited);
-    return make_page(this, form);
+    return make_page(this, form, nullptr);
 }
 
 QWidget *MainWindow::build_domain_page()
 {
-    auto *form = new QFormLayout();
+    auto *simulation = new QFormLayout();
     domain_combo = new QComboBox();
-    domain_combo->setToolTip(tr("domain in the configuration file"));
-    form->addRow(tr("Box region"), domain_combo);
+    domain_combo->setToolTip(tr("domain > box_region in the configuration file"));
+    simulation->addRow(tr("Box region"), domain_combo);
+    auto *domain_help = new QLabel(tr("The region of space where the simulation happens. Choose "
+                                      "one of the box regions, or (none)."));
+    domain_help->setWordWrap(true);
+    simulation->addRow(domain_help);
 
+    auto *visualization = new QFormLayout();
     ruler_divisions_spin = new QSpinBox();
     ruler_divisions_spin->setRange(1, ParticlesPlaygroundConfiguration::max_ruler_divisions);
     ruler_divisions_spin->setKeyboardTracking(false); // apply on Enter, leaving, or an arrow
-    ruler_divisions_spin->setToolTip(tr("ruler_divisions in the configuration file"));
-    form->addRow(tr("Ruler divisions"), ruler_divisions_spin);
+    ruler_divisions_spin->setToolTip(
+        tr("domain > visualization_settings > ruler_divisions in the configuration file"));
+    visualization->addRow(tr("Ruler divisions"), ruler_divisions_spin);
+    auto *ruler_help = new QLabel(tr("The domain is always drawn in the 3D view, with a ruler "
+                                     "along its edges from its lower corner, cut in this number "
+                                     "of equal divisions."));
+    ruler_help->setWordWrap(true);
+    visualization->addRow(ruler_help);
 
-    auto *help = new QLabel(
-        tr("The region of space where the simulation happens. Choose one of the box regions, or "
-           "(none). The domain is always drawn in the 3D view, with a ruler along its edges from "
-           "its lower corner; the ruler is cut in this number of equal divisions."));
-    help->setWordWrap(true);
-    form->addRow(help);
     connect(domain_combo, &QComboBox::currentIndexChanged, this, &MainWindow::on_domain_chosen);
     connect(ruler_divisions_spin, &QSpinBox::valueChanged, this,
             &MainWindow::on_ruler_divisions_edited);
-    return make_page(this, form);
+    return make_page(this, simulation, visualization);
 }
 
 QWidget *MainWindow::build_box_page()
@@ -361,7 +386,7 @@ QWidget *MainWindow::build_box_page()
 
     connect(box_name_edit, &QLineEdit::editingFinished, this, &MainWindow::on_box_values_edited);
     connect(center_mode_button, &QRadioButton::toggled, this, &MainWindow::on_box_mode_changed);
-    return make_page(this, grid);
+    return make_page(this, grid, nullptr);
 }
 
 // --- files -------------------------------------------------------------------------
@@ -392,7 +417,23 @@ bool MainWindow::open_file(const QString &path)
     }
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
-    show_status(tr("Opened %1").arg(path));
+    if (document.get_added_defaults().empty())
+    {
+        show_status(tr("Opened %1").arg(path));
+    }
+    else
+    {
+        // Kept on the status bar until the next message: the file changes when it is saved
+        QStringList added;
+        for (const std::string &line : document.get_added_defaults())
+        {
+            added.append(to_qstring(line));
+        }
+        statusBar()->setStyleSheet(QString());
+        statusBar()->showMessage(tr("Opened %1. Missing visualization settings were added with "
+                                    "default values: %2. Save to write them into the file.")
+                                     .arg(path, added.join(QStringLiteral("; "))));
+    }
     return true;
 }
 

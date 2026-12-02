@@ -141,8 +141,8 @@ At this stage it has one job: **read the configuration file**. It currently hold
 | `box_regions` (`std::vector<PlaygroundSmartBoxDefinition>`) | `get_box_regions()` | `"box_regions"` (optional list) |
 | `domain` (`PlaygroundSmartBoxDefinition`) | `has_domain()`, `get_domain()` | `"domain"` (optional): `"box_region"`, the name of a box in `box_regions` |
 
-The ruler divisions of the domain (`"domain"` > `"ruler_divisions"`) are only
-used to draw, so the solver does not hold them: they stay in
+The ruler divisions of the domain (`"domain"` > `"visualization_settings"` >
+`"ruler_divisions"`) are only used to draw, so the solver does not hold them: they stay in
 `ParticlesPlaygroundConfiguration` and the post processor reads them from there.
 
 All attributes are private. Outside code reads them through `const` getters
@@ -185,7 +185,8 @@ methods*, so a file and an edit are checked by exactly the same code.
 
 **Writing.** `write_file` writes the keys in a fixed order (`project_name`,
 `domain`, `box_regions`; inside a box `name` first; inside the domain
-`box_region` then `ruler_divisions`, always written), indented by 4 spaces, using
+`box_region` then `visualization_settings` with `ruler_divisions`, always
+written), indented by 4 spaces, using
 `nlohmann::ordered_json`. Each box is written in the form it was defined in:
 `PlaygroundSmartBoxDefinition::get_definition_mode()` remembers whether the last
 setter was `set_center_and_dimensions` or `set_box_bounds`. Numbers are written
@@ -221,13 +222,51 @@ Names must be **unique**: other options refer to a box by its name, so
 `read_box_regions` rejects a repeated name and reports both indices
 (`box_regions[3]: the name "fluid" is already used by box_regions[1]`).
 
+**Simulation settings and visualization settings (project standard).** Every
+setting is one of two kinds:
+
+| Kind | Rule | In the json | In the window |
+|---|---|---|---|
+| **simulation** | it can change the result of the simulation | directly inside its option | Settings Editor, top group **Simulation Settings** |
+| **visualization** | it only changes the 3D view | in a `"visualization_settings"` object inside its option | Settings Editor, bottom group **Visualization Settings** |
+
+When in doubt: if the solver would compute the same thing with any value, it is
+a visualization setting. Every visualization setting has a default, so
+`visualization_settings` is always optional in the file.
+
+**Options that must have visualization settings, and the validation step.**
+`visualization_defaults()` (in `particles_playground_configuration.cpp`) is the
+single list of every visualization setting: option, setting and default value
+(currently `domain` > `ruler_divisions` = 10).
+`ParticlesPlaygroundConfiguration::options_with_visualization_settings()`
+returns the options of that list (currently `{"domain"}`). Right after parsing,
+`read_file` runs a **validation step**, `complete_visualization_settings(json)`:
+for every option of the list that is in the file, it creates
+`visualization_settings` if needed and adds each setting the file leaves out,
+at its default value. Options written the wrong way are left alone, so reading
+them reports the usual error. The overload
+`read_file(path, added_defaults)` returns one line per added setting
+(`"domain > visualization_settings > ruler_divisions = 10"`).
+`ConfigurationDocument::open` uses it: when something was added the document is
+**modified** (so saving writes the defaults into the file) and
+`get_added_defaults()` lets the window list them in the status bar. The solver
+and the post processor read with the plain `read_file` and never write the file.
+A new visualization setting is added to `visualization_defaults()` and nowhere
+else for its default. In code: read it with
+`read_visualization_settings(option_json, "<option>")`, which also checks it is
+an object; a visualization key found next to the simulation settings is refused
+with a message that says where it goes (see `ruler_divisions`). In the window,
+`make_page(parent, simulation_layout, visualization_layout)` builds the two
+groups of a page (pass `nullptr` when the item has no visualization settings).
+
 **Referring to a box by name (the domain).** The domain is an object:
-`"domain": { "box_region": "<box name>", "ruler_divisions": 10 }`.
-`box_region` selects one of the box regions; `ruler_divisions` is optional.
-The old form `"domain": "<box name>"` is refused with a message that shows the
-new form. An option with settings of its own is written as an object like this,
-so new settings of the domain go inside it (and appear on its page of the
-Settings Editor). `read_domain` looks the name up in the boxes that were
+`"domain": { "box_region": "<box name>", "visualization_settings": {
+"ruler_divisions": 10 } }`. `box_region` (simulation) selects one of the box
+regions; `ruler_divisions` (visualization) is optional. The old form
+`"domain": "<box name>"` is refused with a message that shows the new form. An
+option with settings of its own is written as an object like this, so new
+settings of the domain go inside it (and appear on its page of the Settings
+Editor). `read_domain` looks the name up in the boxes that were
 just read (so the order of the keys in the file does not matter) and stores a
 **copy** of the box in `domain`, name included. The box also stays in
 `box_regions`. A copy is used instead of an index or a pointer into
@@ -302,10 +341,16 @@ solver.read_configuration_file("my_project.json");
    the solver needs it.
 5. Write or extend a test (see section 5; its files go in `tests/<test name>/`),
    and show the option in a starting-point file in `examples/`.
-6. Show it in the window, following the **project tree standard** (section
+6. Decide its kind: a **simulation** setting, or a **visualization** setting
+   (only changes the 3D view), which goes in `visualization_settings` (see
+   "Simulation settings and visualization settings"). A visualization setting
+   gets its default value in `visualization_defaults()`, which also puts its
+   option in the list of options that must have visualization settings.
+7. Show it in the window, following the **project tree standard** (section
    "The user interface" below): a new top-level key gets a top-level tree item;
-   its contents become children in the tree or settings in the Settings Editor.
-7. Document it in the user manual, writing the key in code format
+   its contents become children in the tree or settings in the Settings Editor,
+   in the group of its kind.
+8. Document it in the user manual, writing the key in code format
    (for example `` `center` ``). Explain both ways to set it: in the
    configuration file (json) and in the window (with a screenshot from
    `scripts\take_manual_screenshots.ps1`, see "Screenshots for the manual").
@@ -470,9 +515,11 @@ in `ppg_postprocessor.exe`. The window sets
 the selected box region are drawn. Edits rebuild the scene with
 `CameraUpdate::keep` (the view does not jump); opening a file uses
 `CameraUpdate::reset`. The selected box is drawn with `set_highlighted_box`
-(thick red edges, drawn in front of the black ones). The Domain page has the
-box region list and a `QSpinBox` for the ruler divisions (1 to 100, disabled
-when there is no domain). Depth peeling needs an alpha channel and no
+(thick red edges, drawn in front of the black ones). Each page of the Settings
+Editor has two `QGroupBox`es, **Simulation Settings** and **Visualization
+Settings** (see the project standard above). The Domain page has the box region
+list in the first and a `QSpinBox` for the ruler divisions in the second (1 to
+100, disabled when there is no domain). Depth peeling needs an alpha channel and no
 multisampling: `main.cpp` sets that in the default `QSurfaceFormat` *before*
 the `QApplication` is created. It also sets `QLocale::setDefault(QLocale::c())`,
 so numbers in the window always use a dot (as in the configuration file), not the

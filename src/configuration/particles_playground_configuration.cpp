@@ -23,12 +23,86 @@ constexpr const char *key_lower_limit = "lower_limit";
 constexpr const char *key_upper_limit = "upper_limit";
 constexpr const char *key_domain = "domain";
 constexpr const char *key_box_region = "box_region";
+// Project standard: inside an option, the settings that only change the 3D view are grouped
+// in "visualization_settings"; the settings that affect the simulation are next to it.
+constexpr const char *key_visualization_settings = "visualization_settings";
 constexpr const char *key_ruler_divisions = "ruler_divisions";
 
 std::string ruler_divisions_rule()
 {
     return "domain: \"ruler_divisions\" must be a whole number from 1 to " +
            std::to_string(ParticlesPlaygroundConfiguration::max_ruler_divisions);
+}
+
+// The "visualization_settings" object of an option; empty when it is not given (every
+// visualization setting has a default). `option` names the option in error messages.
+nlohmann::json read_visualization_settings(const nlohmann::json &option_json,
+                                           const std::string &option)
+{
+    if (!option_json.contains(key_visualization_settings))
+    {
+        return nlohmann::json::object();
+    }
+    const nlohmann::json &settings = option_json.at(key_visualization_settings);
+    if (!settings.is_object())
+    {
+        throw std::runtime_error(option + ": \"visualization_settings\" must be written between "
+                                          "braces, e.g. { \"ruler_divisions\": 10 }");
+    }
+    return settings;
+}
+
+// The options that MUST have visualization settings, with the default value of each setting.
+// When a configuration file is read, the validation step complete_visualization_settings()
+// adds every setting of this list that the file leaves out. Add new visualization settings
+// here, and nowhere else.
+struct VisualizationDefault
+{
+    std::string option;  // e.g. "domain"
+    std::string setting; // e.g. "ruler_divisions"
+    json value;          // the default value
+};
+
+const std::vector<VisualizationDefault> &visualization_defaults()
+{
+    static const std::vector<VisualizationDefault> defaults{
+        {
+            key_domain,
+            key_ruler_divisions,
+            json(ParticlesPlaygroundConfiguration::default_ruler_divisions),
+        },
+    };
+    return defaults;
+}
+
+// Validation step, before reading: an option of visualization_defaults() that is in the file
+// gets its "visualization_settings" with every setting it lacks, at its default value.
+// Returns what was added, e.g. "domain > visualization_settings > ruler_divisions = 10".
+// Options written the wrong way are left alone: reading them then gives the error message.
+std::vector<std::string> complete_visualization_settings(json &options)
+{
+    std::vector<std::string> added;
+    for (const VisualizationDefault &entry : visualization_defaults())
+    {
+        if (!options.contains(entry.option) || !options.at(entry.option).is_object())
+        {
+            continue; // not in the file (optional), or not an object (an error when read)
+        }
+        json &option_json = options.at(entry.option);
+        if (!option_json.contains(key_visualization_settings))
+        {
+            option_json[key_visualization_settings] = json::object();
+        }
+        json &settings = option_json.at(key_visualization_settings);
+        if (!settings.is_object() || settings.contains(entry.setting))
+        {
+            continue;
+        }
+        settings[entry.setting] = entry.value;
+        added.push_back(entry.option + " > " + key_visualization_settings + " > " + entry.setting +
+                        " = " + entry.value.dump());
+    }
+    return added;
 }
 
 // --- reading -----------------------------------------------------------------
@@ -117,12 +191,35 @@ ordered_json write_box(const PlaygroundSmartBoxDefinition &box)
 ParticlesPlaygroundConfiguration
 ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_path)
 {
+    std::vector<std::string> added_defaults;
+    return read_file(json_path, added_defaults);
+}
+
+std::vector<std::string> ParticlesPlaygroundConfiguration::options_with_visualization_settings()
+{
+    std::vector<std::string> options;
+    for (const VisualizationDefault &entry : visualization_defaults())
+    {
+        if (std::find(options.begin(), options.end(), entry.option) == options.end())
+        {
+            options.push_back(entry.option);
+        }
+    }
+    return options;
+}
+
+ParticlesPlaygroundConfiguration
+ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_path,
+                                            std::vector<std::string> &added_defaults)
+{
     std::ifstream file(json_path);
     if (!file.is_open())
     {
         throw std::runtime_error("Could not open configuration file: " + json_path.string());
     }
-    const json options = json::parse(file);
+    json options = json::parse(file);
+    // Validation step: the options that must have visualization settings get the missing ones
+    std::vector<std::string> added = complete_visualization_settings(options);
 
     ParticlesPlaygroundConfiguration configuration;
     configuration.set_project_name(options.at(key_project_name).get<std::string>());
@@ -148,8 +245,8 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
         const json &domain_json = options.at(key_domain);
         if (!domain_json.is_object())
         {
-            throw std::runtime_error("domain: must be written as { \"box_region\": \"<box name>\", "
-                                     "\"ruler_divisions\": 10 }");
+            throw std::runtime_error(
+                R"(domain: must be written as { "box_region": "<box name>" })");
         }
         if (!domain_json.contains(key_box_region))
         {
@@ -163,9 +260,18 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
         }
         configuration.set_domain_name(box_region_json.get<std::string>());
 
+        // Settings that only change the 3D view are in "visualization_settings"
         if (domain_json.contains(key_ruler_divisions))
         {
-            const json &divisions_json = domain_json.at(key_ruler_divisions);
+            throw std::runtime_error(
+                "domain: \"ruler_divisions\" only changes the 3D view, so it goes inside "
+                "\"visualization_settings\": { \"visualization_settings\": { "
+                "\"ruler_divisions\": 10 } }");
+        }
+        const json visualization = read_visualization_settings(domain_json, "domain");
+        if (visualization.contains(key_ruler_divisions))
+        {
+            const json &divisions_json = visualization.at(key_ruler_divisions);
             if (!divisions_json.is_number_integer())
             {
                 throw std::runtime_error(ruler_divisions_rule());
@@ -178,6 +284,7 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
             configuration.set_domain_ruler_divisions(static_cast<int>(divisions));
         }
     }
+    added_defaults = std::move(added); // only when the whole file was read
     return configuration;
 }
 
@@ -189,7 +296,9 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
     {
         ordered_json domain;
         domain[key_box_region] = domain_name;
-        domain[key_ruler_divisions] = domain_ruler_divisions;
+        ordered_json visualization;
+        visualization[key_ruler_divisions] = domain_ruler_divisions;
+        domain[key_visualization_settings] = std::move(visualization);
         j[key_domain] = std::move(domain);
     }
     if (!box_regions.empty())
@@ -341,7 +450,16 @@ void ParticlesPlaygroundConfiguration::set_domain_ruler_divisions(int divisions)
 std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
 {
     return {
-        key_project_name, key_box_regions, key_name,   key_center,     key_dimensions,
-        key_lower_limit,  key_upper_limit, key_domain, key_box_region, key_ruler_divisions,
+        key_project_name,
+        key_box_regions,
+        key_name,
+        key_center,
+        key_dimensions,
+        key_lower_limit,
+        key_upper_limit,
+        key_domain,
+        key_box_region,
+        key_visualization_settings,
+        key_ruler_divisions,
     };
 }

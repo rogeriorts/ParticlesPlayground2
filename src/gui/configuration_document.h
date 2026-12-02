@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 // What the user interface edits: a configuration plus the file it belongs to and whether it has
 // unsaved changes. No Qt in here, so all of this is tested without opening a window.
@@ -21,7 +22,15 @@ class ConfigurationDocument
     // --- files ------------------------------------------------------------------
     void new_document();
     // Throws what ParticlesPlaygroundConfiguration::read_file throws; on error nothing changes.
+    // If the file lacked visualization settings that must be there, they are added with
+    // default values (get_added_defaults() lists them) and the document is modified, so that
+    // saving writes them into the file.
     void open(const std::filesystem::path &json_path);
+    // What the last open() added with default values (empty if nothing was missing).
+    [[nodiscard]] const std::vector<std::string> &get_added_defaults() const
+    {
+        return added_defaults;
+    }
     // Saves to the current file. Throws std::logic_error if the document has no file yet (use
     // save_as), and std::runtime_error if writing fails (the document stays modified).
     void save();
@@ -68,4 +77,5 @@ class ConfigurationDocument
     ParticlesPlaygroundConfiguration configuration;
     std::filesystem::path file_path;
     bool modified{false};
+    std::vector<std::string> added_defaults;
 };

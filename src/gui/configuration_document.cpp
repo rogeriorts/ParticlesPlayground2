@@ -15,14 +15,18 @@ void ConfigurationDocument::new_document()
     configuration = std::move(empty);
     file_path.clear();
     modified = false;
+    added_defaults.clear();
 }
 
 void ConfigurationDocument::open(const std::filesystem::path &json_path)
 {
-    auto opened = ParticlesPlaygroundConfiguration::read_file(json_path); // throws first
+    std::vector<std::string> added;
+    auto opened = ParticlesPlaygroundConfiguration::read_file(json_path, added); // throws first
     configuration = std::move(opened);
     file_path = json_path;
-    modified = false;
+    // Settings added with default values are not in the file yet: saving writes them
+    modified = !added.empty();
+    added_defaults = std::move(added);
 }
 
 void ConfigurationDocument::save()

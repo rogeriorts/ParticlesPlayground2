@@ -1,6 +1,7 @@
 #include <filesystem>
 #include <gui/configuration_document.h>
 #include <string>
+#include <vector>
 
 // this include must be the last one
 #include <catch2/catch_test_macros.hpp>
@@ -193,4 +194,28 @@ TEST_CASE("changing the ruler divisions is an edit; an invalid number is refused
     document.set_domain_ruler_divisions(5);
     CHECK(document.is_modified());
     CHECK(document.get_configuration().get_domain_ruler_divisions() == 5);
+}
+
+TEST_CASE("opening a file without its visualization settings adds them and marks a change")
+{
+    ConfigurationDocument document;
+    document.open(fs::path(PPG_TEST_DATA_DIR) / "no_visualization_settings.json");
+
+    // not in the file yet: the document is modified, so saving writes them
+    CHECK(document.is_modified());
+    CHECK(document.get_added_defaults() ==
+          std::vector<std::string>{"domain > visualization_settings > ruler_divisions = 10"});
+    CHECK(document.get_configuration().get_domain_ruler_divisions() == 10);
+
+    SECTION("a complete file adds nothing and is not modified")
+    {
+        document.open(dam_break_file());
+        CHECK(!document.is_modified());
+        CHECK(document.get_added_defaults().empty());
+    }
+    SECTION("a new document forgets what was added")
+    {
+        document.new_document();
+        CHECK(document.get_added_defaults().empty());
+    }
 }

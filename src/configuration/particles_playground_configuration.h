@@ -24,8 +24,22 @@ class ParticlesPlaygroundConfiguration
     // Reads a configuration file. Throws std::runtime_error if the file cannot be opened or a
     // rule above is broken (the message says where, e.g. "box_regions[1]: ..."), and
     // nlohmann::json exceptions if it is malformed or a required key is missing.
+    //
+    // Before reading, a validation step makes sure the options that must have visualization
+    // settings (options_with_visualization_settings()) have all of them: each one the file
+    // leaves out is added with its default value.
     [[nodiscard]] static ParticlesPlaygroundConfiguration
     read_file(const std::filesystem::path &json_path);
+    // Same, and tells what the validation step added, one line per setting, e.g.
+    // "domain > visualization_settings > ruler_divisions = 10" (empty if nothing was missing).
+    // `added_defaults` is only changed when the file is read without error.
+    [[nodiscard]] static ParticlesPlaygroundConfiguration
+    read_file(const std::filesystem::path &json_path, std::vector<std::string> &added_defaults);
+
+    // The options (top-level keys, i.e. items of the project tree) that MUST have visualization
+    // settings: when one of them is in a configuration file, its "visualization_settings" is
+    // completed with default values. Currently: "domain".
+    [[nodiscard]] static std::vector<std::string> options_with_visualization_settings();
 
     // Writes the configuration file (keys in a fixed, readable order; each box in the form it
     // was defined in). The file is first written next to the target and then moved over it,

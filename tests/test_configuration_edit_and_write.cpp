@@ -123,13 +123,15 @@ TEST_CASE("a written configuration file is readable by people and keeps the user
     // Indented, one key per line
     CHECK(text.find("\n    \"project_name\"") != std::string::npos);
 
-    // The domain holds its box region and its ruler divisions, in that order
+    // The domain holds its simulation setting (box_region) and then its visualization settings
     const nlohmann::ordered_json written = nlohmann::ordered_json::parse(text);
     const auto &domain_written = written.at("domain");
     REQUIRE(domain_written.size() == 2);
     CHECK(domain_written.begin().key() == "box_region");
     CHECK(domain_written.at("box_region") == "tank");
-    CHECK(domain_written.at("ruler_divisions") == 4);
+    REQUIRE(domain_written.contains("visualization_settings"));
+    CHECK(domain_written.at("visualization_settings").size() == 1);
+    CHECK(domain_written.at("visualization_settings").at("ruler_divisions") == 4);
 
     // Each box is written the way it was defined
     const auto &tank = written.at("box_regions").at(0);
