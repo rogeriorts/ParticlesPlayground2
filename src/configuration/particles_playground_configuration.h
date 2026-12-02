@@ -26,7 +26,8 @@
 //   - every material has a non empty name, unique among all the materials (fluid and solid),
 //     and properties in their ranges (checked by MaterialDefinition),
 //   - every particle group has a non empty, unique name, a size and a kernel factor in their
-//     ranges (checked by ParticleGroupDefinition) and the name of an existing material.
+//     ranges (checked by ParticleGroupDefinition) and the name of an existing material,
+//   - the gravity is a vector of finite numbers.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -121,6 +122,17 @@ class ParticlesPlaygroundConfiguration
     // Throws std::runtime_error if `divisions` is not from 1 to max_ruler_divisions.
     void set_domain_ruler_divisions(int divisions);
 
+    // --- gravity ---------------------------------------------------------------------
+    // The acceleration of gravity, in m/s2. Optional in the file (default_gravity()), always
+    // written.
+    [[nodiscard]] static Real3 default_gravity();
+    [[nodiscard]] const Real3 &get_gravity() const
+    {
+        return gravity;
+    }
+    // Throws std::runtime_error if a component is not a finite number.
+    void set_gravity(const Real3 &value);
+
     // --- materials -------------------------------------------------------------------
     // The fluid materials or the solid materials, in the order of the file.
     [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialType type) const;
@@ -170,9 +182,9 @@ class ParticlesPlaygroundConfiguration
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
 
     // The top-level keys of the configuration file in their fixed order: project_name,
-    // box_regions, materials, particle_groups, sources, domain. It is the order of the items of
-    // the project tree (Project, Regions, Materials, Particle Groups, Sources, Domain), which are
-    // built from this list, and the order in which
+    // gravity, box_regions, materials, particle_groups, sources, domain. It is the order of the
+    // items of the project tree (Project, Gravity, Regions, Materials, Particle Groups, Sources,
+    // Domain), which are built from this list, and the order in which
     // write_file writes them. A file written by hand may have them in any order.
     [[nodiscard]] static std::vector<std::string> top_level_keys();
 
@@ -204,4 +216,5 @@ class ParticlesPlaygroundConfiguration
     std::vector<MaterialDefinition> fluid_materials;
     std::vector<MaterialDefinition> solid_materials;
     std::vector<ParticleGroupDefinition> particle_groups;
+    Real3 gravity{default_gravity()};
 };

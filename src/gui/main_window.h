@@ -31,8 +31,8 @@ class QVTKOpenGLNativeWidget;
 
 // The items of the project tree. Each top-level key of the configuration file is one top-level
 // item (Project for project_name, Regions for box_regions, Domain for domain, Sources for
-// sources); a list in the file shows its entries as children (one Box item per box region, one
-// Source item per volumetric source).
+// sources, Gravity for gravity); a list in the file shows its entries as children (one Box item per
+// box region, one Source item per volumetric source).
 enum class TreeNode : std::uint8_t
 {
     none,
@@ -47,6 +47,7 @@ enum class TreeNode : std::uint8_t
     solid_material,
     particle_groups,
     particle_group,
+    gravity,
 };
 
 // What is selected in the project tree. index is the box (TreeNode::box), the volumetric
@@ -78,7 +79,7 @@ class MainWindow : public QMainWindow
 
     // Saves the pictures of the window used in the user manual into `folder` (ui_project.png,
     // ui_box_region.png, ui_domain.png, ui_add_box_region.png, ui_add_volumetric_source.png,
-    // ui_volumetric_source.png), selecting the tree items from
+    // ui_volumetric_source.png, ui_gravity.png, ...), selecting the tree items from
     // the code. The window draws itself into the images: no mouse, keyboard or screen capture
     // is used, so other windows can never end up in them. Returns false if a file cannot be
     // written.
@@ -104,6 +105,7 @@ class MainWindow : public QMainWindow
     QWidget *build_settings_editor();
     QWidget *build_project_page();
     QWidget *build_domain_page();
+    QWidget *build_gravity_page();
     QWidget *build_box_page();
     QWidget *build_source_page();
     QWidget *build_material_page();
@@ -158,6 +160,8 @@ class MainWindow : public QMainWindow
     void on_project_name_edited();
     void on_domain_chosen(int combo_index);
     void on_ruler_divisions_edited(int divisions);
+    // A coordinate (0, 1, 2) of the gravity typed or stepped in its field
+    void on_gravity_component_edited(int axis);
     void on_add_box();
     void on_duplicate_box();
     // Deletes the selected box region or volumetric source
@@ -217,6 +221,7 @@ class MainWindow : public QMainWindow
     QTreeWidgetItem *sources_item{nullptr};
     QTreeWidgetItem *materials_item{nullptr};
     QTreeWidgetItem *groups_item{nullptr};
+    QTreeWidgetItem *gravity_item{nullptr};
 
     // actions that depend on the selection
     QAction *add_box_action{nullptr};
@@ -238,10 +243,12 @@ class MainWindow : public QMainWindow
     QWidget *source_page{nullptr};
     QWidget *material_page{nullptr};
     QWidget *group_page{nullptr};
+    QWidget *gravity_page{nullptr};
 
     QLineEdit *project_name_edit{nullptr};
     QComboBox *domain_combo{nullptr};
     QSpinBox *ruler_divisions_spin{nullptr};
+    std::array<MixedValueSpinBox *, 3> gravity_fields{}; // x, y, z (never "(several)")
 
     QLineEdit *box_name_edit{nullptr};
     QRadioButton *center_mode_button{nullptr};

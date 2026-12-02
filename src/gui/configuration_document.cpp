@@ -131,6 +131,17 @@ void ConfigurationDocument::set_domain_ruler_divisions(int divisions)
     modified = true;
 }
 
+void ConfigurationDocument::set_gravity(const Real3 &gravity)
+{
+    const Real3 &current = configuration.get_gravity();
+    if (gravity.x == current.x && gravity.y == current.y && gravity.z == current.z)
+    {
+        return;
+    }
+    configuration.set_gravity(gravity);
+    modified = true;
+}
+
 std::size_t ConfigurationDocument::add_volumetric_source()
 {
     const auto &boxes = configuration.get_box_regions();

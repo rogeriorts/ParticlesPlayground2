@@ -413,9 +413,12 @@ QWidget *MainWindow::build_project_tree()
     materials_item->setToolTip(0, tr("materials: right-click to add a fluid or solid material"));
     groups_item = make_tree_item(nullptr, tr("Particle Groups"), TreeNode::particle_groups);
     groups_item->setToolTip(0, tr("particle_groups: right-click to add a particle group"));
+    gravity_item = make_tree_item(nullptr, tr("Gravity"), TreeNode::gravity);
+    gravity_item->setToolTip(0, tr("gravity"));
     const std::map<std::string, QTreeWidgetItem *> item_of_key{
         {"project_name", project_item}, {"box_regions", regions_item},    {"domain", domain_item},
         {"materials", materials_item},  {"particle_groups", groups_item}, {"sources", sources_item},
+        {"gravity", gravity_item},
     };
     for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
     {
@@ -458,6 +461,7 @@ QWidget *MainWindow::build_settings_editor()
     source_page = build_source_page();
     material_page = build_material_page();
     group_page = build_group_page();
+    gravity_page = build_gravity_page();
     for (QWidget *page : {
              empty_page,
              project_page,
@@ -466,6 +470,7 @@ QWidget *MainWindow::build_settings_editor()
              source_page,
              material_page,
              group_page,
+             gravity_page,
          })
     {
         settings_pages->addWidget(page);
@@ -513,6 +518,29 @@ QWidget *MainWindow::build_domain_page()
     connect(ruler_divisions_spin, &QSpinBox::valueChanged, this,
             &MainWindow::on_ruler_divisions_edited);
     return make_page(this, simulation, visualization);
+}
+
+QWidget *MainWindow::build_gravity_page()
+{
+    auto *grid = new QGridLayout();
+    grid->addWidget(new QLabel(tr("x")), 0, 1, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("y")), 0, 2, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("z")), 0, 3, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("Gravity (m/s²)")), 1, 0);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto column = static_cast<std::size_t>(axis);
+        gravity_fields.at(column) = new MixedValueSpinBox();
+        gravity_fields.at(column)->setToolTip(tr("gravity in the configuration file"));
+        grid->addWidget(gravity_fields.at(column), 1, axis + 1);
+        connect(gravity_fields.at(column), &QDoubleSpinBox::valueChanged, this,
+                [this, axis] { on_gravity_component_edited(axis); });
+    }
+    auto *help = new QLabel(tr("The acceleration of gravity, the same for every particle. "
+                               "Default: (0, -9.81, 0), downwards along y."));
+    help->setWordWrap(true);
+    grid->addWidget(help, 2, 0, 1, 4);
+    return make_page(this, grid, nullptr);
 }
 
 QWidget *MainWindow::build_box_page()
@@ -997,6 +1025,11 @@ void MainWindow::refresh_settings_editor()
         settings_pages->setCurrentWidget(domain_page);
         break;
     }
+    case TreeNode::gravity:
+        settings_title->setText(tr("Gravity"));
+        show_vectors(gravity_fields, {configuration.get_gravity()});
+        settings_pages->setCurrentWidget(gravity_page);
+        break;
     case TreeNode::box:
         settings_title->setText((items.size() > 1 ? tr("Box regions") : tr("Box region")) + count);
         refresh_box_page(selected_indices(TreeNode::box), selection.index);
@@ -1358,6 +1391,8 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
         return regions_item;
     case TreeNode::domain:
         return domain_item;
+    case TreeNode::gravity:
+        return gravity_item;
     case TreeNode::box:
         return regions_item->child(static_cast<int>(selection.index));
     case TreeNode::sources:
@@ -1519,6 +1554,7 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
             save({TreeNode::box, box_index}, QStringLiteral("ui_box_region.png"), false) && saved;
     }
     saved = save({TreeNode::domain}, QStringLiteral("ui_domain.png"), false) && saved;
+    saved = save({TreeNode::gravity}, QStringLiteral("ui_gravity.png"), false) && saved;
     saved = save({TreeNode::regions}, QStringLiteral("ui_add_box_region.png"), true) && saved;
     update_actions(); // the menu shows the texts of the selected item
     saved =
@@ -1600,6 +1636,35 @@ void MainWindow::on_ruler_divisions_edited(int divisions)
         [this, divisions]
         {
             document.set_domain_ruler_divisions(divisions);
+            return current_selection();
+        });
+}
+
+void MainWindow::on_gravity_component_edited(int axis)
+{
+    if (refreshing)
+    {
+        return;
+    }
+    Real3 gravity = document.get_configuration().get_gravity();
+    const auto value =
+        static_cast<Real>(gravity_fields.at(static_cast<std::size_t>(axis))->value());
+    switch (axis)
+    {
+    case 0:
+        gravity.x = value;
+        break;
+    case 1:
+        gravity.y = value;
+        break;
+    default:
+        gravity.z = value;
+        break;
+    }
+    try_edit(
+        [this, &gravity]
+        {
+            document.set_gravity(gravity);
             return current_selection();
         });
 }

@@ -1,5 +1,6 @@
 {
     "project_name": "dam_break_3d",
+    "gravity": { "x": 0.0, "y": -9.81, "z": 0.0 },
     "box_regions": [
         {
             "name": "tank",

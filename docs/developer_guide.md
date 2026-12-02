@@ -187,7 +187,10 @@ through it:
   refused; `remove_items` removes sources before groups);
 - every volumetric source has a non-empty name, unique among the sources, the
   name of an existing box region, and (when its seed point is custom) a seed
-  point inside that box region (`is_inside`, faces included).
+  point inside that box region (`is_inside`, faces included);
+- the gravity (`get_gravity` / `set_gravity`, a `Real3` in m/s²) has finite
+  components. It is optional in the file (`default_gravity()`, (0, -9.81, 0))
+  and always written, so a saved file shows the gravity it uses.
 
 Editing keeps references consistent: renaming a box with `replace_box_region`
 moves the domain and the volumetric sources that use it to the new name, and
@@ -199,9 +202,9 @@ methods*, so a file and an edit are checked by exactly the same code.
 
 **Writing.** `write_file` writes the top-level keys in the fixed order of
 `ParticlesPlaygroundConfiguration::top_level_keys()`: `project_name`,
-`box_regions`, `materials`, `particle_groups`, `sources`, `domain`. The project
-tree builds its top-level items from the same list (Project, Regions,
-Materials, Particle Groups, Sources, Domain), so the file and the tree
+`gravity`, `box_regions`, `materials`, `particle_groups`, `sources`, `domain`.
+The project tree builds its top-level items from the same list (Project,
+Gravity, Regions, Materials, Particle Groups, Sources, Domain), so the file and the tree
 can never disagree; a test checks the saved order. `read_file` reads (and
 reports, in the session log) the keys in the same order. A new top-level option is
 added to that list, where its tree item goes. Inside the keys: inside a box
@@ -558,12 +561,12 @@ An item that only holds a list (Regions, Sources) has no settings of its own:
 selecting it shows an empty Settings Editor. Regions and Sources are expanded
 by default. The tree items are a `TreeNode` (`none`, `project`, `regions`,
 `domain`, `box`, `sources`, `source`, `materials`, `fluid_material`,
-`solid_material`, `particle_groups`, `particle_group`) stored in each
+`solid_material`, `particle_groups`, `particle_group`, `gravity`) stored in each
 `QTreeWidgetItem`
 (`Qt::UserRole`, plus the index of the box or source); `current_selection()`
 reads it back as a `TreeSelection` (`node`, `index`). The Settings Editor is a
 `QStackedWidget` with one page per kind of item (empty, project, domain, box,
-source, material, particle group);
+source, material, particle group, gravity);
 `refresh_settings_editor()` picks and fills the page. When you add an option,
 follow the same standard: a new page (and maybe a new `TreeNode`), filled in
 `refresh_settings_editor()`.

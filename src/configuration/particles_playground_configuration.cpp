@@ -1,6 +1,7 @@
 #include <configuration/particles_playground_configuration.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <locale>
@@ -45,6 +46,7 @@ constexpr const char *key_size = "size";
 constexpr const char *key_kernel_factor = "kernel_factor";
 constexpr const char *key_material = "material";
 constexpr const char *key_particle_group = "particle_group";
+constexpr const char *key_gravity = "gravity";
 
 const char *materials_key_of(MaterialType type)
 {
@@ -167,6 +169,29 @@ Real read_number(const json &j, const char *key)
         throw std::runtime_error(std::string("\"") + key + "\" must be a number");
     }
     return j.at(key).get<Real>();
+}
+
+// The gravity: { "x": 0.0, "y": -9.81, "z": 0.0 }, all three numbers. Whether they are finite
+// is checked by set_gravity.
+Real3 read_gravity(const json &j)
+{
+    if (!j.is_object())
+    {
+        throw std::runtime_error(
+            R"(gravity: must be written as { "x": 0.0, "y": -9.81, "z": 0.0 } (m/s2))");
+    }
+    try
+    {
+        Real3 gravity;
+        gravity.x = read_number(j, "x");
+        gravity.y = read_number(j, "y");
+        gravity.z = read_number(j, "z");
+        return gravity;
+    }
+    catch (const std::runtime_error &e)
+    {
+        throw std::runtime_error(std::string("gravity: ") + e.what());
+    }
 }
 
 // A material: { "name": ..., "density": ..., and for a fluid "viscosity" }. The ranges are
@@ -506,6 +531,32 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
             "\"" + configuration.get_project_name() + "\"",
         });
 
+        if (options.contains(key_gravity))
+        {
+            try
+            {
+                configuration.set_gravity(read_gravity(options.at(key_gravity)));
+            }
+            catch (const std::runtime_error &e)
+            {
+                fail(0, key_gravity, e.what());
+            }
+            report.keys.push_back({
+                0,
+                key_gravity,
+                KeyStatus::found,
+                describe_real3(configuration.get_gravity()) + " m/s2",
+            });
+        }
+        else
+        {
+            report.keys.push_back({
+                0,
+                key_gravity,
+                KeyStatus::not_in_file,
+                describe_real3(configuration.get_gravity()) + " m/s2 (default)",
+            });
+        }
         if (options.contains(key_box_regions))
         {
             const json &boxes_json = options.at(key_box_regions);
@@ -869,6 +920,7 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
         {
             report.keys.push_back({0, key_domain, KeyStatus::not_in_file, "optional: no domain"});
         }
+
         return configuration;
     }
     catch (const std::exception &e)
@@ -953,6 +1005,7 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
         sources[key_volumetric_sources] = std::move(list);
         options.emplace_back(key_sources, std::move(sources));
     }
+    options.emplace_back(key_gravity, write_real3(gravity));
 
     ordered_json j;
     for (const std::string &key : top_level_keys())
@@ -1130,6 +1183,24 @@ void ParticlesPlaygroundConfiguration::set_domain_ruler_divisions(int divisions)
         throw std::runtime_error(ruler_divisions_rule());
     }
     domain_ruler_divisions = divisions;
+}
+
+Real3 ParticlesPlaygroundConfiguration::default_gravity()
+{
+    Real3 g;
+    g.x = 0;
+    g.y = static_cast<Real>(-9.81);
+    g.z = 0;
+    return g;
+}
+
+void ParticlesPlaygroundConfiguration::set_gravity(const Real3 &value)
+{
+    if (!std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z))
+    {
+        throw std::runtime_error(R"(gravity: "x", "y" and "z" must be finite numbers)");
+    }
+    gravity = value;
 }
 
 const std::vector<MaterialDefinition> &
@@ -1406,8 +1477,8 @@ Real3 ParticlesPlaygroundConfiguration::get_seed_point(std::size_t index) const
 std::vector<std::string> ParticlesPlaygroundConfiguration::top_level_keys()
 {
     return {
-        key_project_name,    key_box_regions, key_materials,
-        key_particle_groups, key_sources,     key_domain,
+        key_project_name,    key_gravity, key_box_regions, key_materials,
+        key_particle_groups, key_sources, key_domain,
     };
 }
 
@@ -1438,5 +1509,6 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_kernel_factor,
         key_material,
         key_particle_group,
+        key_gravity,
     };
 }

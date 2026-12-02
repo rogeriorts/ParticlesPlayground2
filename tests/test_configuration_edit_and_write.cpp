@@ -146,7 +146,7 @@ TEST_CASE("a written configuration file is readable by people and keeps the user
     CHECK(!fs::exists(fs::path(path.string() + ".tmp")));
 }
 
-TEST_CASE("a configuration without boxes and domain writes only the project name")
+TEST_CASE("a configuration without boxes and domain writes only the project name and gravity")
 {
     const fs::path path = scratch_folder("minimal") / "configuration.json";
     ParticlesPlaygroundConfiguration configuration;
@@ -154,8 +154,9 @@ TEST_CASE("a configuration without boxes and domain writes only the project name
     configuration.write_file(path);
 
     const nlohmann::json written = nlohmann::json::parse(read_text(path));
-    CHECK(written.size() == 1);
+    CHECK(written.size() == 2);
     CHECK(written.at("project_name") == "minimal");
+    CHECK(written.contains("gravity")); // always written, here the default
 }
 
 TEST_CASE("every configuration file of this test survives a read, write, read round trip")
@@ -285,10 +286,10 @@ TEST_CASE("the solver can take a configuration from memory")
 
 TEST_CASE("the top-level keys have one fixed order: the order of the project tree")
 {
-    // Project, Regions, Materials, Sources, Domain in the tree
+    // Project, Gravity, Regions, Materials, Particle Groups, Sources, Domain in the tree
     CHECK(ParticlesPlaygroundConfiguration::top_level_keys() ==
-          std::vector<std::string>{"project_name", "box_regions", "materials", "particle_groups",
-                                   "sources", "domain"});
+          std::vector<std::string>{"project_name", "gravity", "box_regions", "materials",
+                                   "particle_groups", "sources", "domain"});
 
     // A file with every option, written by hand in another order, is saved in the fixed order
     const fs::path folder = scratch_folder("fixed_order");
@@ -296,6 +297,7 @@ TEST_CASE("the top-level keys have one fixed order: the order of the project tre
     {
         std::ofstream out(path);
         out << R"({
+            "gravity": { "x": 0, "y": -9.81, "z": 0 },
             "sources": { "volumetric_sources": [ { "name": "s", "particle_group": "g",
                                                   "box_region": "tank" } ] },
             "domain": { "box_region": "tank" },

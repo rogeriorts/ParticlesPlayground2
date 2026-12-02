@@ -199,6 +199,21 @@ TEST_CASE("changing the ruler divisions is an edit; an invalid number is refused
     CHECK(document.get_configuration().get_domain_ruler_divisions() == 5);
 }
 
+TEST_CASE("changing the gravity is an edit; the same gravity is not")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+
+    document.set_gravity(document.get_configuration().get_gravity());
+    CHECK(!document.is_modified());
+
+    Real3 gravity = document.get_configuration().get_gravity();
+    gravity.x = 2.0;
+    document.set_gravity(gravity);
+    CHECK(document.is_modified());
+    CHECK(document.get_configuration().get_gravity().x == Catch::Approx(2.0));
+}
+
 TEST_CASE("opening a file without its visualization settings adds them and marks a change")
 {
     ConfigurationDocument document;
