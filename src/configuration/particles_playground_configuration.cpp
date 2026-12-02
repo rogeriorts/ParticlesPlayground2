@@ -46,6 +46,12 @@ constexpr const char *key_specific_heat = "specific_heat";
 constexpr const char *key_thermal_expansion_coefficient = "thermal_expansion_coefficient";
 constexpr const char *key_reference_temperature = "reference_temperature";
 
+constexpr const char *key_particle_groups = "particle_groups";
+constexpr const char *key_size = "size";
+constexpr const char *key_kernel_factor = "kernel_factor";
+constexpr const char *key_material = "material";
+constexpr const char *key_particle_group = "particle_group";
+
 const char *materials_key_of(MaterialKind kind)
 {
     return kind == MaterialKind::fluid ? key_fluid_materials : key_solid_materials;
@@ -250,6 +256,48 @@ ordered_json write_material(const MaterialDefinition &material)
     return j;
 }
 
+// A particle group: { "name": ..., "size": ..., "kernel_factor": ..., "material": ... }. That the
+// material exists is checked by add_particle_group.
+ParticleGroupDefinition read_particle_group(const json &j)
+{
+    if (!j.is_object())
+    {
+        throw std::runtime_error("a particle group is written between braces { ... }");
+    }
+    ParticleGroupDefinition group;
+    if (!j.contains(key_name))
+    {
+        throw std::runtime_error("the particle group has no \"name\"");
+    }
+    if (!j.at(key_name).is_string())
+    {
+        throw std::runtime_error("\"name\" must be text");
+    }
+    group.set_name(j.at(key_name).get<std::string>());
+    group.set_size(read_number(j, key_size));
+    group.set_kernel_factor(read_number(j, key_kernel_factor));
+    if (!j.contains(key_material))
+    {
+        throw std::runtime_error("\"material\" is missing");
+    }
+    if (!j.at(key_material).is_string())
+    {
+        throw std::runtime_error("\"material\" must be the name of a material (text)");
+    }
+    group.set_material(j.at(key_material).get<std::string>());
+    return group;
+}
+
+ordered_json write_particle_group(const ParticleGroupDefinition &group)
+{
+    ordered_json j;
+    j[key_name] = group.get_name();
+    j[key_size] = group.get_size();
+    j[key_kernel_factor] = group.get_kernel_factor();
+    j[key_material] = group.get_material();
+    return j;
+}
+
 // A volumetric source: { "name": ..., "box_region": ..., "seed_point": "center" or {x, y, z} }.
 // "seed_point" may be left out: the center. Whether the box exists and the seed point is inside
 // it is checked by add_volumetric_source.
@@ -269,6 +317,16 @@ VolumetricSource read_volumetric_source(const json &j)
         throw std::runtime_error("\"name\" must be text");
     }
     source.set_name(j.at(key_name).get<std::string>());
+
+    if (!j.contains(key_particle_group))
+    {
+        throw std::runtime_error("\"particle_group\" is missing");
+    }
+    if (!j.at(key_particle_group).is_string())
+    {
+        throw std::runtime_error("\"particle_group\" must be the name of a particle group (text)");
+    }
+    source.set_particle_group(j.at(key_particle_group).get<std::string>());
 
     if (!j.contains(key_box_region))
     {
@@ -664,6 +722,68 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
                 {0, key_materials, KeyStatus::not_in_file, "optional: no materials"});
         }
 
+        if (options.contains(key_particle_groups))
+        {
+            const json &groups_json = options.at(key_particle_groups);
+            if (!groups_json.is_array())
+            {
+                fail(0, key_particle_groups,
+                     "\"particle_groups\" must be a list: [ { ... }, { ... } ]");
+            }
+            report.keys.push_back({
+                0,
+                key_particle_groups,
+                KeyStatus::found,
+                std::to_string(groups_json.size()) +
+                    (groups_json.size() == 1 ? " particle group" : " particle groups"),
+            });
+            for (std::size_t i = 0; i < groups_json.size(); ++i)
+            {
+                const json &group_json = groups_json.at(i);
+                std::string label = "[" + std::to_string(i) + "]";
+                if (group_json.is_object() && group_json.contains(key_name) &&
+                    group_json.at(key_name).is_string())
+                {
+                    label += " " + group_json.at(key_name).get<std::string>();
+                }
+                try
+                {
+                    configuration.add_particle_group(read_particle_group(group_json));
+                }
+                catch (const std::exception &e)
+                {
+                    fail(1, label,
+                         "particle_groups[" + std::to_string(i) + "]: " + std::string(e.what()));
+                }
+                const ParticleGroupDefinition &group = configuration.get_particle_groups().back();
+                const auto material = configuration.find_material(group.get_material());
+                const std::string kind =
+                    material.has_value() && material->first == MaterialKind::solid ? "solid"
+                                                                                   : "fluid";
+                report.keys.push_back({1, label, KeyStatus::found, ""});
+                report.keys.push_back(
+                    {2, key_size, KeyStatus::found, describe_number(group.get_size()) + " m"});
+                report.keys.push_back({
+                    2,
+                    key_kernel_factor,
+                    KeyStatus::found,
+                    describe_number(group.get_kernel_factor()) + " (smoothing length " +
+                        describe_number(group.get_smoothing_length()) + " m)",
+                });
+                report.keys.push_back({
+                    2,
+                    key_material,
+                    KeyStatus::found,
+                    "\"" + group.get_material() + "\" (" + kind + ")",
+                });
+            }
+        }
+        else
+        {
+            report.keys.push_back(
+                {0, key_particle_groups, KeyStatus::not_in_file, "optional: no particle groups"});
+        }
+
         if (options.contains(key_sources))
         {
             const json &sources_json = options.at(key_sources);
@@ -710,6 +830,12 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
                     const VolumetricSource &source = configuration.get_volumetric_sources().back();
                     const std::string seed = describe_real3(configuration.get_seed_point(i));
                     report.keys.push_back({2, label, KeyStatus::found, ""});
+                    report.keys.push_back({
+                        3,
+                        key_particle_group,
+                        KeyStatus::found,
+                        "\"" + source.get_particle_group() + "\"",
+                    });
                     report.keys.push_back({
                         3,
                         key_box_region,
@@ -887,6 +1013,15 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
         }
         options.emplace_back(key_materials, std::move(materials));
     }
+    if (!particle_groups.empty())
+    {
+        ordered_json groups = ordered_json::array();
+        for (const ParticleGroupDefinition &group : particle_groups)
+        {
+            groups.push_back(write_particle_group(group));
+        }
+        options.emplace_back(key_particle_groups, std::move(groups));
+    }
     if (!volumetric_sources.empty())
     {
         ordered_json list = ordered_json::array();
@@ -894,6 +1029,7 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
         {
             ordered_json item;
             item[key_name] = source.get_name();
+            item[key_particle_group] = source.get_particle_group();
             item[key_box_region] = source.get_box_region();
             if (source.get_seed_point_mode() == SeedPointMode::center)
             {
@@ -1153,6 +1289,15 @@ void ParticlesPlaygroundConfiguration::replace_material(MaterialKind kind, std::
         throw std::logic_error("replace_material: the material is of the other kind");
     }
     check_new_material(material, std::make_pair(kind, index));
+    // The particle groups of this material follow its new name
+    const std::string old_name = list.at(index).get_name();
+    for (ParticleGroupDefinition &group : particle_groups)
+    {
+        if (group.get_material() == old_name)
+        {
+            group.set_material(material.get_name());
+        }
+    }
     list.at(index) = std::move(material);
 }
 
@@ -1164,7 +1309,97 @@ void ParticlesPlaygroundConfiguration::remove_material(MaterialKind kind, std::s
         throw std::out_of_range(std::string(materials_key_of(kind)) + " has no material number " +
                                 std::to_string(index));
     }
+    for (const ParticleGroupDefinition &group : particle_groups)
+    {
+        if (group.get_material() == list.at(index).get_name())
+        {
+            throw std::runtime_error("the material \"" + list.at(index).get_name() +
+                                     "\" is used by the particle group \"" + group.get_name() +
+                                     "\": choose another material for the group, or delete the "
+                                     "group first");
+        }
+    }
     list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
+}
+
+std::optional<std::size_t>
+ParticlesPlaygroundConfiguration::find_particle_group(const std::string &name) const
+{
+    const auto found = std::find_if(particle_groups.begin(), particle_groups.end(),
+                                    [&name](const ParticleGroupDefinition &group)
+                                    { return group.get_name() == name; });
+    if (found == particle_groups.end())
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::distance(particle_groups.begin(), found));
+}
+
+void ParticlesPlaygroundConfiguration::check_new_group(
+    const ParticleGroupDefinition &group, std::optional<std::size_t> replaced_index) const
+{
+    if (group.get_name().empty())
+    {
+        throw std::runtime_error("\"name\" must not be empty");
+    }
+    const auto existing = find_particle_group(group.get_name());
+    if (existing.has_value() && existing != replaced_index)
+    {
+        throw std::runtime_error("the name \"" + group.get_name() +
+                                 "\" is already used by particle_groups[" +
+                                 std::to_string(existing.value()) + "]");
+    }
+    if (!find_material(group.get_material()).has_value())
+    {
+        throw std::runtime_error(R"("material": there is no material named ")" +
+                                 group.get_material() + "\" in materials");
+    }
+}
+
+void ParticlesPlaygroundConfiguration::add_particle_group(ParticleGroupDefinition group)
+{
+    check_new_group(group, std::nullopt);
+    particle_groups.push_back(std::move(group));
+}
+
+void ParticlesPlaygroundConfiguration::replace_particle_group(std::size_t index,
+                                                              ParticleGroupDefinition group)
+{
+    if (index >= particle_groups.size())
+    {
+        throw std::out_of_range("particle_groups has no group number " + std::to_string(index));
+    }
+    check_new_group(group, index);
+    // The volumetric sources of this group follow its new name
+    const std::string old_name = particle_groups.at(index).get_name();
+    for (VolumetricSource &source : volumetric_sources)
+    {
+        if (source.get_particle_group() == old_name)
+        {
+            source.set_particle_group(group.get_name());
+        }
+    }
+    particle_groups.at(index) = std::move(group);
+}
+
+void ParticlesPlaygroundConfiguration::remove_particle_group(std::size_t index)
+{
+    if (index >= particle_groups.size())
+    {
+        throw std::out_of_range("particle_groups has no group number " + std::to_string(index));
+    }
+    for (const VolumetricSource &source : volumetric_sources)
+    {
+        if (source.get_particle_group() == particle_groups.at(index).get_name())
+        {
+            throw std::runtime_error("the particle group \"" +
+                                     particle_groups.at(index).get_name() +
+                                     "\" is used by the volumetric source \"" + source.get_name() +
+                                     "\": choose another particle group for the source, or delete "
+                                     "the source first");
+        }
+    }
+    particle_groups.erase(particle_groups.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
 std::optional<std::size_t>
@@ -1193,6 +1428,11 @@ void ParticlesPlaygroundConfiguration::check_new_source(
         throw std::runtime_error("the name \"" + source.get_name() +
                                  "\" is already used by volumetric_sources[" +
                                  std::to_string(existing.value()) + "]");
+    }
+    if (!find_particle_group(source.get_particle_group()).has_value())
+    {
+        throw std::runtime_error(R"("particle_group": there is no particle group named ")" +
+                                 source.get_particle_group() + "\" in particle_groups");
     }
     const auto box_index = find_box_region(source.get_box_region());
     if (!box_index.has_value())
@@ -1257,7 +1497,10 @@ Real3 ParticlesPlaygroundConfiguration::get_seed_point(std::size_t index) const
 
 std::vector<std::string> ParticlesPlaygroundConfiguration::top_level_keys()
 {
-    return {key_project_name, key_box_regions, key_materials, key_sources, key_domain};
+    return {
+        key_project_name,    key_box_regions, key_materials,
+        key_particle_groups, key_sources,     key_domain,
+    };
 }
 
 std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
@@ -1288,5 +1531,10 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_specific_heat,
         key_thermal_expansion_coefficient,
         key_reference_temperature,
+        key_particle_groups,
+        key_size,
+        key_kernel_factor,
+        key_material,
+        key_particle_group,
     };
 }

@@ -91,20 +91,28 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "specific_heat",
                                            "thermal_expansion_coefficient",
                                            "reference_temperature",
+                                           "particle_groups",
+                                           "[0] water particles",
+                                           "size",
+                                           "kernel_factor",
+                                           "material",
                                            "sources",
                                            "volumetric_sources",
                                            "[0] water",
+                                           "particle_group",
                                            "box_region",
                                            "seed_point",
                                            "[1] jet",
+                                           "particle_group",
                                            "box_region",
                                            "seed_point",
                                            "domain",
                                            "box_region",
                                            "visualization_settings",
                                            "ruler_divisions"});
-    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 2, 3, 3, 3, 4, 4, 4, 4, 1, 2, 3,
-                                     3, 3, 4, 4, 4, 4, 0, 1, 2, 3, 3, 2, 3, 3, 0, 1, 1, 2});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 2, 3, 3, 3, 4, 4, 4, 4,
+                                     1, 2, 3, 3, 3, 4, 4, 4, 4, 0, 1, 2, 2, 2, 0,
+                                     1, 2, 3, 3, 3, 2, 3, 3, 3, 0, 1, 1, 2});
 
     // the top-level keys come in the fixed order, the order of the project tree
     std::vector<std::string> top_level;
@@ -129,11 +137,16 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.keys.at(9).detail == "0.001 Pa s");
     CHECK(report.keys.at(13).detail == "0.00021 1/K");
     CHECK(report.keys.at(18).detail == "2e+11 Pa");
-    CHECK(report.keys.at(27).detail == "\"water column\"");
-    CHECK(report.keys.at(28).detail == "center of the box region (0.2, 0.3, 0.2)");
-    CHECK(report.keys.at(30).detail == "\"tank\"");
-    CHECK(report.keys.at(31).detail == "custom point (1.2, 0.4, 0.2)");
-    CHECK(report.keys.at(33).detail == "\"tank\""); // the box region of the domain
+    CHECK(report.keys.at(26).detail == "0.01 m");
+    CHECK(report.keys.at(27).detail == "1.3 (smoothing length 0.013 m)");
+    CHECK(report.keys.at(28).detail == "\"water\" (fluid)");
+    CHECK(report.keys.at(32).detail == "\"water particles\"");
+    CHECK(report.keys.at(33).detail == "\"water column\"");
+    CHECK(report.keys.at(34).detail == "center of the box region (0.2, 0.3, 0.2)");
+    CHECK(report.keys.at(36).detail == "\"water particles\"");
+    CHECK(report.keys.at(37).detail == "\"tank\"");
+    CHECK(report.keys.at(38).detail == "custom point (1.2, 0.4, 0.2)");
+    CHECK(report.keys.at(40).detail == "\"tank\""); // the box region of the domain
 }
 
 TEST_CASE("missing visualization settings are reported as added, with their default value")
@@ -156,15 +169,17 @@ TEST_CASE("optional keys that are not in the file are reported as absent")
 {
     const ConfigurationReadReport report = report_of("only_project_name.json");
     REQUIRE(succeeded(report));
-    REQUIRE(report.keys.size() == 5);
+    REQUIRE(report.keys.size() == 6);
     CHECK(report.keys.at(1).key == "box_regions");
     CHECK(report.keys.at(1).status == KeyStatus::not_in_file);
     CHECK(report.keys.at(2).key == "materials");
     CHECK(report.keys.at(2).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(3).key == "sources");
+    CHECK(report.keys.at(3).key == "particle_groups");
     CHECK(report.keys.at(3).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(4).key == "domain");
+    CHECK(report.keys.at(4).key == "sources");
     CHECK(report.keys.at(4).status == KeyStatus::not_in_file);
+    CHECK(report.keys.at(5).key == "domain");
+    CHECK(report.keys.at(5).status == KeyStatus::not_in_file);
 }
 
 TEST_CASE("the report stops at the key that is wrong, and says why")

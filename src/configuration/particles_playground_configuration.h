@@ -3,6 +3,7 @@
 #include <configuration/configuration_read_report.h>
 #include <cstddef>
 #include <data/material_definition.h>
+#include <data/particle_group_definition.h>
 #include <data/playground_smart_box_definition.h>
 #include <data/volumetric_source.h>
 #include <filesystem>
@@ -20,10 +21,12 @@
 //   - box names are unique,
 //   - the domain, if any, is the name of an existing box,
 //   - the ruler of the domain has from 1 to max_ruler_divisions divisions,
-//   - every volumetric source has a non empty, unique name and the name of an existing box
-//     region, and a custom seed point inside that box region,
+//   - every volumetric source has a non empty, unique name, the name of an existing particle
+//     group and of an existing box region, and a custom seed point inside that box region,
 //   - every material has a non empty name, unique among all the materials (fluid and solid),
-//     and properties in their ranges (checked by MaterialDefinition).
+//     and properties in their ranges (checked by MaterialDefinition),
+//   - every particle group has a non empty, unique name, a size and a kernel factor in their
+//     ranges (checked by ParticleGroupDefinition) and the name of an existing material.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -127,10 +130,28 @@ class ParticlesPlaygroundConfiguration
     // Adds a material at the end of the list of its kind.
     void add_material(MaterialDefinition material);
     // Replaces the material at `index` in the list of `kind`; the new one must be of that kind
-    // (std::logic_error otherwise). Throws std::out_of_range for a bad index.
+    // (std::logic_error otherwise). If the name changes, the particle groups of the material
+    // follow the new name. Throws std::out_of_range for a bad index.
     void replace_material(MaterialKind kind, std::size_t index, MaterialDefinition material);
-    // Throws std::out_of_range for a bad index.
+    // Refused (std::runtime_error) while a particle group uses the material. Throws
+    // std::out_of_range for a bad index.
     void remove_material(MaterialKind kind, std::size_t index);
+
+    // --- particle groups -------------------------------------------------------------
+    [[nodiscard]] const std::vector<ParticleGroupDefinition> &get_particle_groups() const
+    {
+        return particle_groups;
+    }
+    // Index of the particle group with this name, if there is one.
+    [[nodiscard]] std::optional<std::size_t> find_particle_group(const std::string &name) const;
+    // Adds a group at the end of the list.
+    void add_particle_group(ParticleGroupDefinition group);
+    // If the name changes, the volumetric sources of the group follow the new name. Throws
+    // std::out_of_range for a bad index.
+    void replace_particle_group(std::size_t index, ParticleGroupDefinition group);
+    // Refused (std::runtime_error) while a volumetric source uses the group. Throws
+    // std::out_of_range for a bad index.
+    void remove_particle_group(std::size_t index);
 
     // --- sources (volumetric sources) ------------------------------------------------
     [[nodiscard]] const std::vector<VolumetricSource> &get_volumetric_sources() const
@@ -149,9 +170,9 @@ class ParticlesPlaygroundConfiguration
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
 
     // The top-level keys of the configuration file in their fixed order: project_name,
-    // box_regions, materials, sources, domain. It is the order of the items of the project tree
-    // (Project, Regions, Materials, Sources, Domain), which are built from this list, and the
-    // order in which
+    // box_regions, materials, particle_groups, sources, domain. It is the order of the items of
+    // the project tree (Project, Regions, Materials, Particle Groups, Sources, Domain), which are
+    // built from this list, and the order in which
     // write_file writes them. A file written by hand may have them in any order.
     [[nodiscard]] static std::vector<std::string> top_level_keys();
 
@@ -168,6 +189,9 @@ class ParticlesPlaygroundConfiguration
     void check_new_material(const MaterialDefinition &material,
                             std::optional<std::pair<MaterialKind, std::size_t>> replaced) const;
     [[nodiscard]] std::vector<MaterialDefinition> &materials_of(MaterialKind kind);
+    // Checks a particle group before it enters the list, like check_new_box.
+    void check_new_group(const ParticleGroupDefinition &group,
+                         std::optional<std::size_t> replaced_index) const;
     // Checks a source before it enters the list, like check_new_box.
     void check_new_source(const VolumetricSource &source,
                           std::optional<std::size_t> replaced_index) const;
@@ -179,4 +203,5 @@ class ParticlesPlaygroundConfiguration
     std::vector<VolumetricSource> volumetric_sources;
     std::vector<MaterialDefinition> fluid_materials;
     std::vector<MaterialDefinition> solid_materials;
+    std::vector<ParticleGroupDefinition> particle_groups;
 };

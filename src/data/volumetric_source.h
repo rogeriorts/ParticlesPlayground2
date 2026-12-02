@@ -12,10 +12,10 @@ enum class SeedPointMode : std::uint8_t
     custom, // a point given by the user, inside its box region
 };
 
-// A volumetric source: a box region of the configuration, and a seed point in it. It refers to
-// its box region by name, like the domain does, so it never dangles when the boxes change.
-// The rules that involve the boxes (the box exists, a custom seed point is inside it) are
-// checked by ParticlesPlaygroundConfiguration.
+// A volumetric source: a box region of the configuration, a seed point in it, and the particle
+// group of the particles it creates. It refers to its box region and its particle group by name,
+// like the domain does, so it never dangles when they change. The rules that involve them (they
+// exist, a custom seed point is inside the box) are checked by ParticlesPlaygroundConfiguration.
 class VolumetricSource
 {
   public:
@@ -36,6 +36,16 @@ class VolumetricSource
     [[nodiscard]] const std::string &get_box_region() const
     {
         return box_region;
+    }
+
+    // The name of the particle group of the particles of this source
+    void set_particle_group(std::string group_name)
+    {
+        particle_group = std::move(group_name);
+    }
+    [[nodiscard]] const std::string &get_particle_group() const
+    {
+        return particle_group;
     }
 
     // The seed point is the center of the box region
@@ -62,6 +72,7 @@ class VolumetricSource
   private:
     std::string name;
     std::string box_region;
+    std::string particle_group;
     SeedPointMode seed_point_mode{SeedPointMode::center};
     Real3 custom_seed_point{0, 0, 0};
 };

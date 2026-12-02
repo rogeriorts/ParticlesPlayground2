@@ -29,6 +29,13 @@ enum class MaterialProperty : std::uint8_t
     reference_temperature,
 };
 
+// One number of a particle group, as shown in the window
+enum class ParticleGroupProperty : std::uint8_t
+{
+    size,
+    kernel_factor,
+};
+
 // What the user interface edits: a configuration plus the file it belongs to and whether it has
 // unsaved changes. No Qt in here, so all of this is tested without opening a window.
 //
@@ -99,8 +106,9 @@ class ConfigurationDocument
     void set_domain_ruler_divisions(int divisions);
 
     // Adds a volumetric source with a free name ("source", "source 2", ...), in the first box
-    // region that is not the domain (or the domain if it is the only box), with its seed point
-    // at the center; returns its index. Throws std::runtime_error if there are no box regions.
+    // region that is not the domain (or the domain if it is the only box), with the first
+    // particle group and its seed point at the center; returns its index. Throws
+    // std::runtime_error if there are no box regions or no particle groups.
     std::size_t add_volumetric_source();
     // Does nothing if the source is the same as the current one.
     void replace_volumetric_source(std::size_t index, VolumetricSource source);
@@ -121,6 +129,8 @@ class ConfigurationDocument
                                     int axis, Real delta);
     // Each box is described the other way; it does not move.
     void set_box_definition_mode(const std::vector<std::size_t> &boxes, BoxDefinitionMode mode);
+    void set_sources_particle_group(const std::vector<std::size_t> &sources,
+                                    const std::string &group_name);
     void set_sources_box_region(const std::vector<std::size_t> &sources,
                                 const std::string &box_name);
     // To custom: each source starts from the seed point it has (the center of its box).
@@ -132,12 +142,27 @@ class ConfigurationDocument
     // Same, but moves the coordinate of each seed point by `delta` from its own value.
     void shift_sources_seed_point_component(const std::vector<std::size_t> &sources, int axis,
                                             Real delta);
-    // Removes these volumetric sources, then these boxes (so a box used only by sources removed
-    // with it can go too), and these materials.
+    // Removes these volumetric sources and particle groups, then these boxes and materials (so a
+    // box or a material used only by items removed with it can go too).
     void remove_items(const std::vector<std::size_t> &boxes,
                       const std::vector<std::size_t> &sources,
                       const std::vector<std::size_t> &fluid_materials = {},
-                      const std::vector<std::size_t> &solid_materials = {});
+                      const std::vector<std::size_t> &solid_materials = {},
+                      const std::vector<std::size_t> &particle_groups = {});
+
+    // --- particle groups -------------------------------------------------------------
+    // Adds a group with a free name ("particle group", "particle group 2", ...), size 0.01 m,
+    // kernel factor 1.3 and the first material (fluids first); returns its index. Throws
+    // std::runtime_error if there is no material.
+    std::size_t add_particle_group();
+    // Does nothing if the group is the same as the current one.
+    void replace_particle_group(std::size_t index, ParticleGroupDefinition group);
+    // Sets the size or the kernel factor of each listed group (all or nothing).
+    void set_particle_groups_property(const std::vector<std::size_t> &groups,
+                                      ParticleGroupProperty property, Real value);
+    void set_particle_groups_material(const std::vector<std::size_t> &groups,
+                                      const std::string &material_name);
+    [[nodiscard]] std::string free_particle_group_name(const std::string &base) const;
 
     // --- materials -------------------------------------------------------------------
     // Adds a material with a free name ("fluid", "fluid 2", ... or "solid", ...) and default

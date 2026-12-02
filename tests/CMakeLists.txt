@@ -12,6 +12,7 @@ list(APPEND TESTS_LIST
   test_session_log
   test_volumetric_sources
   test_materials
+  test_particle_groups
 )
 
 foreach(test IN LISTS TESTS_LIST)

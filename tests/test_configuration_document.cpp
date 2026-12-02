@@ -472,3 +472,78 @@ TEST_CASE("materials are deleted with the other selected items")
     CHECK(document.get_configuration().get_materials(MaterialKind::solid).at(0).get_name() ==
           "solid");
 }
+
+// --- particle groups -------------------------------------------------------------------------
+
+TEST_CASE("a new particle group needs a material and gets default values")
+{
+    ConfigurationDocument document;
+    CHECK_THROWS_WITH(document.add_particle_group(),
+                      Catch::Matchers::ContainsSubstring("needs a material"));
+
+    document.add_material(MaterialKind::solid);
+    document.add_material(MaterialKind::fluid);
+    CHECK(document.add_particle_group() == 0);
+    CHECK(document.add_particle_group() == 1);
+    const auto &groups = document.get_configuration().get_particle_groups();
+    CHECK(groups.at(0).get_name() == "particle group");
+    CHECK(groups.at(1).get_name() == "particle group 2");
+    CHECK(groups.at(0).get_size() == 0.01);
+    CHECK(groups.at(0).get_kernel_factor() == 1.3);
+    CHECK(groups.at(0).get_material() == "fluid"); // the fluids come first
+}
+
+TEST_CASE("several particle groups edited at once, all or nothing")
+{
+    ConfigurationDocument document;
+    document.add_material(MaterialKind::fluid);
+    document.add_material(MaterialKind::solid);
+    document.add_particle_group();
+    document.add_particle_group();
+    const auto &groups = document.get_configuration().get_particle_groups();
+
+    document.set_particle_groups_property({0, 1}, ParticleGroupProperty::size, 0.005);
+    CHECK(groups.at(0).get_size() == 0.005);
+    CHECK(groups.at(1).get_size() == 0.005);
+
+    CHECK_THROWS(
+        document.set_particle_groups_property({0, 1}, ParticleGroupProperty::kernel_factor, 0.0));
+    CHECK(groups.at(1).get_kernel_factor() == 1.3);
+
+    document.set_particle_groups_material({0, 1}, "solid");
+    CHECK(groups.at(0).get_material() == "solid");
+    CHECK_THROWS(document.set_particle_groups_material({0, 1}, "nothing"));
+    CHECK(groups.at(1).get_material() == "solid");
+
+    // a group and its material deleted together
+    document.remove_items({}, {}, {}, {0}, {0, 1});
+    CHECK(groups.empty());
+    CHECK(document.get_configuration().get_materials(MaterialKind::solid).empty());
+}
+
+TEST_CASE("a new volumetric source needs a particle group, and several get one at once")
+{
+    ConfigurationDocument document;
+    document.add_box();
+    CHECK_THROWS_WITH(document.add_volumetric_source(),
+                      Catch::Matchers::ContainsSubstring("needs a particle group"));
+
+    document.open(dam_break_file()); // one material and the group "water particles"
+    document.add_volumetric_source();
+    document.add_volumetric_source();
+    const auto &sources = document.get_configuration().get_volumetric_sources();
+    CHECK(sources.at(0).get_particle_group() == "water particles");
+
+    const std::size_t second = document.add_particle_group();
+    const std::string other =
+        document.get_configuration().get_particle_groups().at(second).get_name();
+    document.set_sources_particle_group({0, 1}, other);
+    CHECK(sources.at(0).get_particle_group() == other);
+    CHECK(sources.at(1).get_particle_group() == other);
+    CHECK_THROWS(document.set_sources_particle_group({0, 1}, "nothing"));
+    CHECK(sources.at(1).get_particle_group() == other);
+
+    // a group deleted together with the sources that use it
+    document.remove_items({}, {0, 1}, {}, {}, {second});
+    CHECK(sources.empty());
+}

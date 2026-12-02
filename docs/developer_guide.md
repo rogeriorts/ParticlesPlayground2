@@ -180,6 +180,11 @@ through it:
   removed, and written only when there is a domain;
 - every material has a non-empty name, unique among **all** the materials
   (fluid and solid, so a name can later refer to any material);
+- every particle group has a non-empty name, unique among the groups, a size and
+  a kernel factor greater than 0, and the name of an existing material;
+- every volumetric source has the name of an existing particle group (renaming a
+  group renames it in its sources, removing a group used by a source is
+  refused; `remove_items` removes sources before groups);
 - every volumetric source has a non-empty name, unique among the sources, the
   name of an existing box region, and (when its seed point is custom) a seed
   point inside that box region (`is_inside`, faces included).
@@ -194,9 +199,9 @@ methods*, so a file and an edit are checked by exactly the same code.
 
 **Writing.** `write_file` writes the top-level keys in the fixed order of
 `ParticlesPlaygroundConfiguration::top_level_keys()`: `project_name`,
-`box_regions`, `materials`, `sources`, `domain`. The project tree builds its
-top-level items from the same list (Project, Regions, Materials, Sources,
-Domain), so the file and the tree
+`box_regions`, `materials`, `particle_groups`, `sources`, `domain`. The project
+tree builds its top-level items from the same list (Project, Regions,
+Materials, Particle Groups, Sources, Domain), so the file and the tree
 can never disagree; a test checks the saved order. `read_file` reads (and
 reports, in the session log) the keys in the same order. A new top-level option is
 added to that list, where its tree item goes. Inside the keys: inside a box
@@ -237,7 +242,17 @@ failed save never leaves a half-written configuration file.
   (`get_materials(kind)`, written as `fluid_materials` and `solid_materials`),
   `find_material(name)` searches both. The original's material interactions
   (surface tension, contact angle per pair) are not ported yet.
+- **`ParticleGroupDefinition`** (`particle_group_definition.h`) is a group of
+  SPH particles: name, size (the initial spacing of the original's
+  `add_sph_particle_group`), kernel factor (its smoothing factor;
+  `get_smoothing_length()` = factor x size) and the **name** of its material
+  (fluid or solid). The setters check size > 0 and factor > 0. Renaming a
+  material renames it in its groups (`replace_material`); removing a material
+  used by a group is refused (`remove_material`), and `remove_items` removes
+  the groups before the materials so both can go together. Not ported yet:
+  DEM groups (`add_dem_particle_group`) and the primary / secondary phase.
 - **`VolumetricSource`** (`volumetric_source.h`) is a name, the **name** of its
+  particle group (the particles it creates), the **name** of its
   box region (like the domain, a name and not an index or a pointer, so it never
   dangles), and a seed point: `SeedPointMode::center` (the center of the box,
   it follows the box) or `SeedPointMode::custom` with a point.
@@ -543,11 +558,12 @@ An item that only holds a list (Regions, Sources) has no settings of its own:
 selecting it shows an empty Settings Editor. Regions and Sources are expanded
 by default. The tree items are a `TreeNode` (`none`, `project`, `regions`,
 `domain`, `box`, `sources`, `source`, `materials`, `fluid_material`,
-`solid_material`) stored in each `QTreeWidgetItem`
+`solid_material`, `particle_groups`, `particle_group`) stored in each
+`QTreeWidgetItem`
 (`Qt::UserRole`, plus the index of the box or source); `current_selection()`
 reads it back as a `TreeSelection` (`node`, `index`). The Settings Editor is a
 `QStackedWidget` with one page per kind of item (empty, project, domain, box,
-source, material);
+source, material, particle group);
 `refresh_settings_editor()` picks and fills the page. When you add an option,
 follow the same standard: a new page (and maybe a new `TreeNode`), filled in
 `refresh_settings_editor()`.

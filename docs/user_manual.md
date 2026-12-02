@@ -11,9 +11,9 @@ this manual shows both for every option:
 Both ways read and write the same file, so you can switch between them at any
 time. As the solver grows, new options will be added here.
 
-> **Status:** the solver currently reads five options: `project_name`,
+> **Status:** the solver currently reads six options: `project_name`,
 > `box_regions`, `materials` (with its `fluid_materials` and `solid_materials`),
-> `sources` (with its `volumetric_sources`) and `domain` (with its `box_region`,
+> `particle_groups`, `sources` (with its `volumetric_sources`) and `domain` (with its `box_region`,
 > and `ruler_divisions` in its `visualization_settings`). The list of options below is complete for the
 > current version.
 
@@ -88,13 +88,15 @@ configuration file is an item of the tree:
 | `project_name` | **Project** |
 | `box_regions` | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
 | `materials` | **Materials**. Each material is a child of Materials, shown with its name and its kind, e.g. "water (fluid)" |
+| `particle_groups` | **Particle Groups**. Each particle group is a child of Particle Groups, shown with its name |
 | `sources` | **Sources**. Each volumetric source is a child of Sources, shown with its name |
 | `domain` | **Domain** |
 
 What is *inside* an option appears either as children in the tree (the box
-regions under Regions, the materials under Materials, the volumetric sources
-under Sources) or as settings in the Settings Editor (the name and the size of
-a box region). Regions, Materials and Sources only hold their children, so when
+regions under Regions, the materials under Materials, the particle groups
+under Particle Groups, the volumetric sources under Sources) or as settings in
+the Settings Editor (the name and the size of a box region). Regions,
+Materials, Particle Groups and Sources only hold their children, so when
 you click them the Settings Editor is empty. Click the small arrow next to them
 to fold or unfold the list; they start unfolded.
 
@@ -192,6 +194,7 @@ two. Then:
 | Edit > Add box region | `Ctrl+B` | add a box region (also: right-click **Regions**) |
 | Edit > Duplicate box region | `Ctrl+D` | copy the selected box region (also: right-click it) |
 | Edit > Add fluid material, Add solid material | | add a material (also: right-click **Materials**) |
+| Edit > Add particle group | | add a particle group (also: right-click **Particle Groups**) |
 | Edit > Add volumetric source | | add a volumetric source (also: right-click **Sources**) |
 | Edit > Delete box region (or Delete volumetric source, or Delete N selected items) | `Delete` (in the project tree) | delete the selected box regions and volumetric sources (also: right-click them) |
 | View > Reset camera | `Ctrl+R` | see all the box regions again from the starting angle |
@@ -258,7 +261,8 @@ box says why and the Session Log shows up to which key it was read.
 
 **About saved files.** The window writes the top-level keys in one fixed
 order, the order of the project tree: `project_name`, `box_regions`,
-`materials`, `sources`, `domain` (Project, Regions, Materials, Sources, Domain). A file written by hand may have
+`materials`, `particle_groups`, `sources`, `domain` (Project, Regions,
+Materials, Particle Groups, Sources, Domain). A file written by hand may have
 them in any order; it is read the same way, and saved in the fixed order. The
 box regions and the volumetric sources keep the order of their lists (the order
 of the tree). The file is indented, with each box in the form
@@ -470,7 +474,8 @@ be edited once all of them have thermal properties. A fluid and a solid
 selected together have no settings in common.
 
 **Delete a material:** right-click it and choose **Delete material**, or
-select it and press `Delete`.
+select it and press `Delete`. A material used by a particle group cannot be
+deleted alone: delete the group with it, or give the group another material.
 
 #### In the configuration file
 
@@ -505,6 +510,80 @@ Either list can be left out. The window writes `materials` after
 > coefficient of 0 is allowed. The interactions between two materials (surface
 > tension, contact angle) are not here yet.
 
+### `particle_groups`
+
+| | |
+|---|---|
+| **Type** | list of particle groups |
+| **Required** | no (default: no particle groups) |
+| **In the window** | project tree > **Particle Groups** (one child per particle group) |
+
+A particle group is a set of SPH particles that share a **size**, a **kernel
+factor** and a **material**. Particle Groups itself has no settings: its groups
+are its children in the tree.
+
+Each particle group has (all simulation settings):
+
+| Key | Meaning |
+|---|---|
+| `name` | **required**. Text that identifies the group. It must not be empty and must be different from the names of the other particle groups |
+| `size` | **required**. The size of the particles, which is also their initial spacing, in m. Greater than 0 |
+| `kernel_factor` | **required**. The smoothing length of the SPH kernel divided by the size. Greater than 0; usually from 1.2 to 2. The smoothing length is `kernel_factor` x `size` |
+| `material` | **required**. The `name` of one of the materials (fluid or solid), written exactly |
+
+The groups keep their materials valid: renaming a material renames it in its
+groups, and a material used by a group cannot be deleted (choose another
+material for the group, or delete the group, first).
+
+#### In the window
+
+**Add a particle group:** right-click **Particle Groups** and choose **Add
+particle group** (also in the Edit menu). The new group is named `particle
+group` (then `particle group 2`, ...), with size 0.01 m, kernel factor 1.3 and
+the first material (the fluids first). You need at least one material first.
+
+![Right-click Particle Groups to add a particle group](images/ui_add_particle_group.png)
+
+**Edit a particle group:** click it. The Settings Editor shows its **Name**,
+**Size**, **Kernel factor**, the **Smoothing length** that follows from them
+(for information) and the **Material** list, where each material shows its
+kind. Type a number and press Enter; numbers like `1e-3` are accepted. Several
+particle groups can be selected and edited together (section 3).
+
+![A particle group selected](images/ui_particle_group.png)
+
+**Delete a particle group:** right-click it and choose **Delete particle
+group**, or select it and press `Delete`. A material can be deleted together
+with the groups that use it.
+
+#### In the configuration file
+
+```json
+"particle_groups": [
+    {
+        "name": "water particles",
+        "size": 0.01,
+        "kernel_factor": 1.3,
+        "material": "water"
+    },
+    {
+        "name": "wall particles",
+        "size": 0.01,
+        "kernel_factor": 1.3,
+        "material": "walls"
+    }
+]
+```
+
+The window writes `particle_groups` after `materials` (the fixed order of the
+top-level keys).
+
+> **From the original ParticlesPlayground:** `add_sph_particle_group(initial_spacing,
+> smoothing_factor, material)`: `size` is the initial spacing and
+> `kernel_factor` the smoothing factor. Here a group has a name and refers to
+> its material by name. Not here yet: the DEM particle groups (given by a
+> radius) and the primary / secondary phase of a fluid group.
+
 ### `sources`
 
 | | |
@@ -514,7 +593,8 @@ Either list can be left out. The window writes `materials` after
 | **In the window** | project tree > **Sources** (one child per volumetric source) |
 
 The sources of the simulation. For now there is one kind, the **volumetric
-source**: a box region of `box_regions` and a **seed point** in it. Sources
+source**: a box region of `box_regions`, a **seed point** in it, and the
+**particle group** of the particles it creates. Sources
 itself has no settings: its volumetric sources are its children in the tree.
 
 Each volumetric source has (all simulation settings):
@@ -522,6 +602,7 @@ Each volumetric source has (all simulation settings):
 | Key | Meaning |
 |---|---|
 | `name` | **required**. Text that identifies the source. It must not be empty and must be different from the names of the other volumetric sources |
+| `particle_group` | **required**. The `name` of one of the `particle_groups`, written exactly: the particles of this source have the size, kernel factor and material of that group |
 | `box_region` | **required**. The `name` of one of the boxes in `box_regions`, written exactly (upper and lower case letters count) |
 | `seed_point` | optional, default `"center"`. Either `"center"`, the center of its box region, or a point `{ "x": ..., "y": ..., "z": ... }` **inside** its box region (a point on a face of the box counts as inside) |
 
@@ -533,20 +614,24 @@ when you edit the boxes:
 - a box region used by a source cannot be deleted: give the source another box
   region, or delete the source, first;
 - a box region cannot be moved or resized so that a custom seed point of one of
-  its sources ends up outside it.
+  its sources ends up outside it;
+- the same for the particle groups: renaming a group renames it in its sources,
+  and a group used by a source cannot be deleted (unless the source is deleted
+  with it).
 
 #### In the window
 
 **Add a volumetric source:** right-click **Sources** in the project tree and
 choose **Add volumetric source** (also in the Edit menu). The new source is
-named `source` (then `source 2`, ...), uses the first box region that is not
-the domain, and has its seed point at the center. You need at least one box
-region first.
+named `source` (then `source 2`, ...), uses the first particle group and the
+first box region that is not the domain, and has its seed point at the center.
+You need at least one box region and one particle group first.
 
 ![Right-click Sources to add a volumetric source](images/ui_add_volumetric_source.png)
 
 **Edit a volumetric source:** click it in the project tree. The Settings
-Editor shows its **Name**, the **Box region** list and the **Seed point**:
+Editor shows its **Name**, the **Particle group** list, the **Box region**
+list and the **Seed point**:
 *Center of the box region* (the x, y, z fields show the center, grayed) or
 *Custom point* (type the x, y, z of the point). Choosing *Custom point* starts
 from the center, so you can move the point from there. In the 3D view the box
@@ -565,11 +650,13 @@ source**, or select it and press `Delete`.
     "volumetric_sources": [
         {
             "name": "water",
+            "particle_group": "water particles",
             "box_region": "water column",
             "seed_point": "center"
         },
         {
             "name": "jet",
+            "particle_group": "water particles",
             "box_region": "tank",
             "seed_point": { "x": 1.2, "y": 0.4, "z": 0.2 }
         }
@@ -688,10 +775,17 @@ the window (File > Open) show them when they read the file.
 | A property is 0 or negative (or a thermal expansion coefficient below 0) | `materials > fluid_materials[<n>]: "viscosity" must be greater than 0 (Pa s)` | Fix the value; the unit is in the message. |
 | A fluid has `youngs_modulus`, or a solid has `viscosity` | `a fluid material has no "youngs_modulus" (a solid has)` | Remove it, or move the material to the other list. |
 | `thermal_properties` misses one of its four values | `materials > fluid_materials[<n>]: "specific_heat" is missing` | Give all four, or remove `thermal_properties`. |
+| `particle_groups` is not a list | `"particle_groups" must be a list: [ { ... }, { ... } ]` | Put the groups inside square brackets `[ ... ]`. |
+| A particle group has no `name`, an empty one, or the name of another group | `particle_groups[<n>]: the particle group has no "name"` (or `"name" must not be empty`, or `the name "<name>" is already used by particle_groups[<m>]`) | Give each group its own name. |
+| A particle group has no `size` or `kernel_factor`, or one that is not a number or not greater than 0 | `particle_groups[<n>]: "size" is missing` (or `must be a number`, or `must be greater than 0 (m)`) | Fix the value, without quotes. |
+| A particle group has no `material`, or names a material that does not exist | `particle_groups[<n>]: "material" is missing` (or `"material": there is no material named "<name>" in materials`) | Use the exact name of one of the materials. |
+| Deleting (in the window) a material that a particle group uses | `the material "<name>" is used by the particle group "<group>": ...` | Give the group another material, or delete the group first (or with it). |
 | `sources` is not written between braces | `sources: must be written as { "volumetric_sources": [ ... ] }` | Write `"sources": { "volumetric_sources": [ ... ] }`. |
 | `volumetric_sources` is not a list | `sources: "volumetric_sources" must be a list: [ { ... }, { ... } ]` | Put the sources inside square brackets `[ ... ]`. |
 | A volumetric source has no `name`, or an empty one | `sources > volumetric_sources[<n>]: the source has no "name"` (or `"name" must not be empty`) | Give the source a name in double quotes. |
 | Two volumetric sources have the same `name` | `sources > volumetric_sources[<n>]: the name "<name>" is already used by volumetric_sources[<m>]` | Rename one of them. |
+| A volumetric source has no `particle_group`, or names a group that does not exist | `sources > volumetric_sources[<n>]: "particle_group" is missing` (or `"particle_group": there is no particle group named "<name>" in particle_groups`) | Use the exact name of one of the particle groups. Files written before particle groups existed need this key. |
+| Deleting (in the window) a particle group that a volumetric source uses | `the particle group "<name>" is used by the volumetric source "<source>": ...` | Give the source another particle group, or delete the source first (or with it). |
 | A volumetric source has no `box_region`, or names a box that does not exist | `sources > volumetric_sources[<n>]: "box_region" is missing` (or `"box_region": there is no box named "<name>" in box_regions`) | Use the exact name of one of the boxes. |
 | `seed_point` is neither `"center"` nor a point | `sources > volumetric_sources[<n>]: "seed_point" must be "center" or a point { "x": 0.0, "y": 0.0, "z": 0.0 }` | Write `"center"` or `{ "x": ..., "y": ..., "z": ... }`. |
 | A custom `seed_point` is outside its box region | `sources > volumetric_sources[<n>]: "seed_point" (x, y, z) is outside its box region "<name>" ...` | Move the point inside the box, or use `"center"`. |
@@ -711,19 +805,21 @@ which underlines JSON mistakes for you.
    Repeat for each box region.
 4. Right-click **Materials** > **Add fluid material** or **Add solid
    material** for each material, and set its properties.
-5. Right-click **Sources** > **Add volumetric source** for each source, and
+5. Right-click **Particle Groups** > **Add particle group** for each group,
+   and set its size, kernel factor and material.
+6. Right-click **Sources** > **Add volumetric source** for each source, and
    choose its box region and seed point.
-6. Click **Domain**, choose the box region where the simulation happens, and
+7. Click **Domain**, choose the box region where the simulation happens, and
    set the **Ruler divisions** if 10 does not suit you.
-7. **File > Save** and choose a file name, for example `my_project.json`.
+8. **File > Save** and choose a file name, for example `my_project.json`.
 
 **By hand**
 
 1. Create a new text file named `my_project.json`.
 2. Paste the minimal example from section 2.
 3. Replace `my_first_project` with your own project name.
-4. Add `box_regions`, `materials`, `sources` and `domain` if you need them
-   (section 4).
+4. Add `box_regions`, `materials`, `particle_groups`, `sources` and `domain`
+   if you need them (section 4).
 5. Save the file. You can open it in the window to check it in 3D.
 
 ## 7. Looking at your configuration file in 3D (without the window)

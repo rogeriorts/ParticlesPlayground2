@@ -45,11 +45,14 @@ enum class TreeNode : std::uint8_t
     materials,
     fluid_material,
     solid_material,
+    particle_groups,
+    particle_group,
 };
 
 // What is selected in the project tree. index is the box (TreeNode::box), the volumetric
 // source (TreeNode::source) or the material in the list of its kind (TreeNode::fluid_material,
-// TreeNode::solid_material); it is not used for the other items.
+// TreeNode::solid_material) or the particle group (TreeNode::particle_group); it is not used
+// for the other items.
 struct TreeSelection
 {
     TreeNode node{TreeNode::none};
@@ -104,6 +107,7 @@ class MainWindow : public QMainWindow
     QWidget *build_box_page();
     QWidget *build_source_page();
     QWidget *build_material_page();
+    QWidget *build_group_page();
     QWidget *build_session_log_panel();
     // Back to the default sizes, with the Session Log shown (View > Reset layout)
     void reset_layout();
@@ -130,6 +134,7 @@ class MainWindow : public QMainWindow
     void refresh_source_page(const std::vector<std::size_t> &sources, std::size_t lead);
     void refresh_material_page(MaterialKind kind, const std::vector<std::size_t> &materials,
                                std::size_t lead);
+    void refresh_group_page(const std::vector<std::size_t> &groups, std::size_t lead);
     // Shows the selection in the 3D view: the selected box regions, and the box region and the
     // seed point of each selected volumetric source.
     void show_selection_in_3d(const std::vector<TreeSelection> &selection);
@@ -159,6 +164,10 @@ class MainWindow : public QMainWindow
     void on_delete_selected();
     void on_add_source();
     void on_add_material(MaterialKind kind);
+    void on_add_particle_group();
+    void on_group_name_edited();
+    void on_group_property_edited(ParticleGroupProperty property, QLineEdit *field);
+    void on_group_material_chosen(int combo_index);
     void on_material_name_edited();
     // A material property typed in its field (applied to every selected material of the kind)
     void on_material_property_edited(MaterialProperty property, QLineEdit *field);
@@ -167,6 +176,7 @@ class MainWindow : public QMainWindow
     [[nodiscard]] std::optional<MaterialKind> selected_material_kind() const;
     void on_source_name_edited();
     void on_source_box_chosen(int combo_index);
+    void on_source_group_chosen(int combo_index);
     void on_seed_mode_clicked(SeedPointMode mode);
     void on_seed_component_edited(int axis);
     // An arrow on a seed point field that shows "(several)": each point moves by delta
@@ -207,6 +217,7 @@ class MainWindow : public QMainWindow
     QTreeWidgetItem *domain_item{nullptr};
     QTreeWidgetItem *sources_item{nullptr};
     QTreeWidgetItem *materials_item{nullptr};
+    QTreeWidgetItem *groups_item{nullptr};
 
     // actions that depend on the selection
     QAction *add_box_action{nullptr};
@@ -215,6 +226,7 @@ class MainWindow : public QMainWindow
     QAction *add_source_action{nullptr};
     QAction *add_fluid_material_action{nullptr};
     QAction *add_solid_material_action{nullptr};
+    QAction *add_group_action{nullptr};
 
     // Settings Editor: one page per kind of tree item
     QLabel *settings_title{nullptr};
@@ -226,6 +238,7 @@ class MainWindow : public QMainWindow
     QWidget *box_page{nullptr};
     QWidget *source_page{nullptr};
     QWidget *material_page{nullptr};
+    QWidget *group_page{nullptr};
 
     QLineEdit *project_name_edit{nullptr};
     QComboBox *domain_combo{nullptr};
@@ -241,6 +254,7 @@ class MainWindow : public QMainWindow
 
     QLineEdit *source_name_edit{nullptr};
     QComboBox *source_box_combo{nullptr};
+    QComboBox *source_group_combo{nullptr};
     QRadioButton *seed_center_button{nullptr};
     QRadioButton *seed_custom_button{nullptr};
     std::array<MixedValueSpinBox *, 3> seed_point{};
@@ -252,6 +266,12 @@ class MainWindow : public QMainWindow
     QCheckBox *thermal_check{nullptr};
     // conductivity, specific heat, thermal expansion coefficient, reference temperature
     std::array<QLineEdit *, 4> thermal_edits{};
+
+    QLineEdit *group_name_edit{nullptr};
+    QLineEdit *group_size_edit{nullptr};
+    QLineEdit *group_kernel_factor_edit{nullptr};
+    QComboBox *group_material_combo{nullptr};
+    QLabel *group_smoothing_length{nullptr}; // kernel factor x size, shown for information
 
     // True while the widgets are being filled from the document: their change signals are
     // ignored, so filling a widget is never mistaken for a user edit.

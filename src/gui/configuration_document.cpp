@@ -139,6 +139,12 @@ std::size_t ConfigurationDocument::add_volumetric_source()
         throw std::runtime_error("a volumetric source needs a box region: add one first "
                                  "(right-click Regions)");
     }
+    const auto &groups = configuration.get_particle_groups();
+    if (groups.empty())
+    {
+        throw std::runtime_error("a volumetric source needs a particle group: add one first "
+                                 "(right-click Particle Groups)");
+    }
     // The first box region that is not the domain (the domain holds everything), else the domain
     const auto not_domain =
         std::find_if(boxes.begin(), boxes.end(), [this](const PlaygroundSmartBoxDefinition &box)
@@ -147,6 +153,7 @@ std::size_t ConfigurationDocument::add_volumetric_source()
     source.set_name(free_source_name("source"));
     source.set_box_region(not_domain != boxes.end() ? not_domain->get_name()
                                                     : boxes.front().get_name());
+    source.set_particle_group(groups.front().get_name());
     source.set_seed_point_at_center();
     configuration.add_volumetric_source(std::move(source));
     modified = true;
@@ -162,7 +169,8 @@ void ConfigurationDocument::replace_volumetric_source(std::size_t index, Volumet
                            (source.get_seed_point_mode() == SeedPointMode::center ||
                             (a.x == b.x && a.y == b.y && a.z == b.z));
     if (source.get_name() == current.get_name() &&
-        source.get_box_region() == current.get_box_region() && same_seed)
+        source.get_box_region() == current.get_box_region() &&
+        source.get_particle_group() == current.get_particle_group() && same_seed)
     {
         return; // nothing changed
     }
@@ -207,6 +215,7 @@ bool same_source(const VolumetricSource &a, const VolumetricSource &b)
     const Real3 p = a.get_custom_seed_point();
     const Real3 q = b.get_custom_seed_point();
     return a.get_name() == b.get_name() && a.get_box_region() == b.get_box_region() &&
+           a.get_particle_group() == b.get_particle_group() &&
            a.get_seed_point_mode() == b.get_seed_point_mode() &&
            (a.get_seed_point_mode() == SeedPointMode::center ||
             (p.x == q.x && p.y == q.y && p.z == q.z));
@@ -323,6 +332,28 @@ void ConfigurationDocument::set_box_definition_mode(const std::vector<std::size_
         });
 }
 
+void ConfigurationDocument::set_sources_particle_group(const std::vector<std::size_t> &sources,
+                                                       const std::string &group_name)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : sources)
+            {
+                VolumetricSource source = edited.get_volumetric_sources().at(index);
+                if (source.get_particle_group() == group_name)
+                {
+                    continue;
+                }
+                source.set_particle_group(group_name);
+                edited.replace_volumetric_source(index, std::move(source));
+                changed = true;
+            }
+            return changed;
+        });
+}
+
 void ConfigurationDocument::set_sources_box_region(const std::vector<std::size_t> &sources,
                                                    const std::string &box_name)
 {
@@ -413,7 +444,8 @@ void ConfigurationDocument::change_sources_seed_point_component(
 void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
                                          const std::vector<std::size_t> &sources,
                                          const std::vector<std::size_t> &fluid_materials,
-                                         const std::vector<std::size_t> &solid_materials)
+                                         const std::vector<std::size_t> &solid_materials,
+                                         const std::vector<std::size_t> &particle_groups)
 {
     edit_copy(
         [&](ParticlesPlaygroundConfiguration &edited)
@@ -426,6 +458,14 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
             for (const std::size_t index : sorted_sources)
             {
                 edited.remove_volumetric_source(index);
+            }
+            std::vector<std::size_t> sorted_groups = particle_groups;
+            std::sort(sorted_groups.rbegin(), sorted_groups.rend());
+            sorted_groups.erase(std::unique(sorted_groups.begin(), sorted_groups.end()),
+                                sorted_groups.end());
+            for (const std::size_t index : sorted_groups)
+            {
+                edited.remove_particle_group(index);
             }
             std::vector<std::size_t> sorted_boxes = boxes;
             std::sort(sorted_boxes.rbegin(), sorted_boxes.rend());
@@ -450,7 +490,8 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
                     removed_material = true;
                 }
             }
-            return !sorted_sources.empty() || !sorted_boxes.empty() || removed_material;
+            return !sorted_sources.empty() || !sorted_groups.empty() || !sorted_boxes.empty() ||
+                   removed_material;
         });
 }
 
@@ -613,6 +654,108 @@ std::string ConfigurationDocument::free_material_name(const std::string &base) c
     {
         std::string candidate = base + " " + std::to_string(number);
         if (!configuration.find_material(candidate).has_value())
+        {
+            return candidate;
+        }
+    }
+}
+
+std::size_t ConfigurationDocument::add_particle_group()
+{
+    const auto &fluids = configuration.get_materials(MaterialKind::fluid);
+    const auto &solids = configuration.get_materials(MaterialKind::solid);
+    if (fluids.empty() && solids.empty())
+    {
+        throw std::runtime_error("a particle group needs a material: add one first "
+                                 "(right-click Materials)");
+    }
+    ParticleGroupDefinition group;
+    group.set_name(free_particle_group_name("particle group"));
+    group.set_size(0.01);
+    group.set_kernel_factor(1.3);
+    group.set_material(!fluids.empty() ? fluids.front().get_name() : solids.front().get_name());
+    configuration.add_particle_group(std::move(group));
+    modified = true;
+    return configuration.get_particle_groups().size() - 1;
+}
+
+void ConfigurationDocument::replace_particle_group(std::size_t index, ParticleGroupDefinition group)
+{
+    const ParticleGroupDefinition &current = configuration.get_particle_groups().at(index);
+    if (group.get_name() == current.get_name() && group.get_size() == current.get_size() &&
+        group.get_kernel_factor() == current.get_kernel_factor() &&
+        group.get_material() == current.get_material())
+    {
+        return; // nothing changed
+    }
+    configuration.replace_particle_group(index, std::move(group));
+    modified = true;
+}
+
+void ConfigurationDocument::set_particle_groups_property(const std::vector<std::size_t> &groups,
+                                                         ParticleGroupProperty property, Real value)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : groups)
+            {
+                ParticleGroupDefinition group = edited.get_particle_groups().at(index);
+                const Real old_value = property == ParticleGroupProperty::size
+                                           ? group.get_size()
+                                           : group.get_kernel_factor();
+                if (old_value == value)
+                {
+                    continue;
+                }
+                if (property == ParticleGroupProperty::size)
+                {
+                    group.set_size(value);
+                }
+                else
+                {
+                    group.set_kernel_factor(value);
+                }
+                edited.replace_particle_group(index, std::move(group));
+                changed = true;
+            }
+            return changed;
+        });
+}
+
+void ConfigurationDocument::set_particle_groups_material(const std::vector<std::size_t> &groups,
+                                                         const std::string &material_name)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : groups)
+            {
+                ParticleGroupDefinition group = edited.get_particle_groups().at(index);
+                if (group.get_material() == material_name)
+                {
+                    continue;
+                }
+                group.set_material(material_name);
+                edited.replace_particle_group(index, std::move(group));
+                changed = true;
+            }
+            return changed;
+        });
+}
+
+std::string ConfigurationDocument::free_particle_group_name(const std::string &base) const
+{
+    if (!configuration.find_particle_group(base).has_value())
+    {
+        return base;
+    }
+    for (int number = 2;; ++number)
+    {
+        std::string candidate = base + " " + std::to_string(number);
+        if (!configuration.find_particle_group(candidate).has_value())
         {
             return candidate;
         }

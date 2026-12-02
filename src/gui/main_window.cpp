@@ -283,6 +283,7 @@ MainWindow::MainWindow(QWidget *parent)
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
     materials_item->setExpanded(true);
+    groups_item->setExpanded(true);
     show_status(tr("New configuration. Right-click Regions to add a box region, or open a file "
                    "with File > Open."));
 }
@@ -333,6 +334,9 @@ void MainWindow::build_menus()
     add_solid_material_action = edit_menu->addAction(tr("Add s&olid material"));
     connect(add_solid_material_action, &QAction::triggered, this,
             [this] { on_add_material(MaterialKind::solid); });
+
+    add_group_action = edit_menu->addAction(tr("Add &particle group"));
+    connect(add_group_action, &QAction::triggered, this, &MainWindow::on_add_particle_group);
 
     edit_menu->addSeparator();
     add_source_action = edit_menu->addAction(tr("Add &volumetric source"));
@@ -408,9 +412,11 @@ QWidget *MainWindow::build_project_tree()
     sources_item = make_tree_item(nullptr, tr("Sources"), TreeNode::sources);
     materials_item = make_tree_item(nullptr, tr("Materials"), TreeNode::materials);
     materials_item->setToolTip(0, tr("materials: right-click to add a fluid or solid material"));
+    groups_item = make_tree_item(nullptr, tr("Particle Groups"), TreeNode::particle_groups);
+    groups_item->setToolTip(0, tr("particle_groups: right-click to add a particle group"));
     const std::map<std::string, QTreeWidgetItem *> item_of_key{
-        {"project_name", project_item}, {"box_regions", regions_item}, {"domain", domain_item},
-        {"materials", materials_item},  {"sources", sources_item},
+        {"project_name", project_item}, {"box_regions", regions_item},    {"domain", domain_item},
+        {"materials", materials_item},  {"particle_groups", groups_item}, {"sources", sources_item},
     };
     for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
     {
@@ -452,8 +458,16 @@ QWidget *MainWindow::build_settings_editor()
     box_page = build_box_page();
     source_page = build_source_page();
     material_page = build_material_page();
-    for (QWidget *page :
-         {empty_page, project_page, domain_page, box_page, source_page, material_page})
+    group_page = build_group_page();
+    for (QWidget *page : {
+             empty_page,
+             project_page,
+             domain_page,
+             box_page,
+             source_page,
+             material_page,
+             group_page,
+         })
     {
         settings_pages->addWidget(page);
     }
@@ -559,21 +573,27 @@ QWidget *MainWindow::build_source_page()
     source_name_edit->setToolTip(tr("name in the configuration file"));
     grid->addWidget(source_name_edit, 0, 1, 1, 3);
 
-    grid->addWidget(new QLabel(tr("Box region")), 1, 0);
+    grid->addWidget(new QLabel(tr("Particle group")), 1, 0);
+    source_group_combo = new QComboBox();
+    source_group_combo->setToolTip(
+        tr("particle_group in the configuration file: the particles this source creates"));
+    grid->addWidget(source_group_combo, 1, 1, 1, 3);
+
+    grid->addWidget(new QLabel(tr("Box region")), 2, 0);
     source_box_combo = new QComboBox();
     source_box_combo->setToolTip(tr("box_region in the configuration file"));
-    grid->addWidget(source_box_combo, 1, 1, 1, 3);
+    grid->addWidget(source_box_combo, 2, 1, 1, 3);
 
-    grid->addWidget(new QLabel(tr("Seed point")), 2, 0);
+    grid->addWidget(new QLabel(tr("Seed point")), 3, 0);
     seed_center_button = new QRadioButton(tr("Center of the box region"));
     seed_custom_button = new QRadioButton(tr("Custom point"));
-    grid->addWidget(seed_center_button, 2, 1, 1, 3);
-    grid->addWidget(seed_custom_button, 3, 1, 1, 3);
+    grid->addWidget(seed_center_button, 3, 1, 1, 3);
+    grid->addWidget(seed_custom_button, 4, 1, 1, 3);
 
-    grid->addWidget(new QLabel(tr("x")), 4, 1, Qt::AlignHCenter);
-    grid->addWidget(new QLabel(tr("y")), 4, 2, Qt::AlignHCenter);
-    grid->addWidget(new QLabel(tr("z")), 4, 3, Qt::AlignHCenter);
-    grid->addWidget(new QLabel(tr("Point")), 5, 0);
+    grid->addWidget(new QLabel(tr("x")), 5, 1, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("y")), 5, 2, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("z")), 5, 3, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("Point")), 6, 0);
     for (int axis = 0; axis < 3; ++axis)
     {
         const auto column = static_cast<std::size_t>(axis);
@@ -581,19 +601,20 @@ QWidget *MainWindow::build_source_page()
         seed_point.at(column)->set_on_step_while_mixed([this, axis](double delta)
                                                        { on_seed_component_shifted(axis, delta); });
         seed_point.at(column)->setToolTip(tr("seed_point in the configuration file"));
-        grid->addWidget(seed_point.at(column), 5, axis + 1);
+        grid->addWidget(seed_point.at(column), 6, axis + 1);
         connect(seed_point.at(column), &QDoubleSpinBox::valueChanged, this,
                 [this, axis] { on_seed_component_edited(axis); });
     }
     auto *help = new QLabel(tr("The seed point must be inside the box region. With \"Center of "
                                "the box region\" it follows the box when the box moves."));
     help->setWordWrap(true);
-    grid->addWidget(help, 6, 0, 1, 4);
+    grid->addWidget(help, 7, 0, 1, 4);
 
     connect(source_name_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_source_name_edited);
     // activated: only a choice of the user (also choosing the box shown, to set it in all)
     connect(source_box_combo, &QComboBox::activated, this, &MainWindow::on_source_box_chosen);
+    connect(source_group_combo, &QComboBox::activated, this, &MainWindow::on_source_group_chosen);
     connect(seed_center_button, &QRadioButton::clicked, this,
             [this] { on_seed_mode_clicked(SeedPointMode::center); });
     connect(seed_custom_button, &QRadioButton::clicked, this,
@@ -667,6 +688,48 @@ QWidget *MainWindow::build_material_page()
     return make_page(this, form, nullptr);
 }
 
+QWidget *MainWindow::build_group_page()
+{
+    auto *form = new QFormLayout();
+    group_name_edit = new QLineEdit();
+    group_name_edit->setToolTip(tr("name in the configuration file"));
+    form->addRow(tr("Name"), group_name_edit);
+
+    group_size_edit = make_number_field(
+        tr("size in the configuration file: the size of the particles (their initial spacing), "
+           "in m"));
+    form->addRow(tr("Size (m)"), group_size_edit);
+    group_kernel_factor_edit = make_number_field(
+        tr("kernel_factor in the configuration file: smoothing length / size (typically 1.2 to "
+           "2)"));
+    form->addRow(tr("Kernel factor"), group_kernel_factor_edit);
+    group_smoothing_length = new QLabel();
+    group_smoothing_length->setToolTip(tr("kernel factor x size"));
+    form->addRow(tr("Smoothing length"), group_smoothing_length);
+
+    group_material_combo = new QComboBox();
+    group_material_combo->setToolTip(tr("material in the configuration file"));
+    form->addRow(tr("Material"), group_material_combo);
+
+    auto *help = new QLabel(tr("The particles of this group have this size and this material. "
+                               "Numbers like 1e-3 are accepted."));
+    help->setWordWrap(true);
+    form->addRow(help);
+
+    connect(group_name_edit, &QLineEdit::editingFinished, this, &MainWindow::on_group_name_edited);
+    connect(group_size_edit, &QLineEdit::editingFinished, this,
+            [this] { on_group_property_edited(ParticleGroupProperty::size, group_size_edit); });
+    connect(group_kernel_factor_edit, &QLineEdit::editingFinished, this,
+            [this]
+            {
+                on_group_property_edited(ParticleGroupProperty::kernel_factor,
+                                         group_kernel_factor_edit);
+            });
+    connect(group_material_combo, &QComboBox::activated, this,
+            &MainWindow::on_group_material_chosen);
+    return make_page(this, form, nullptr);
+}
+
 // --- files -------------------------------------------------------------------------
 
 void MainWindow::new_file()
@@ -680,6 +743,7 @@ void MainWindow::new_file()
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
     materials_item->setExpanded(true);
+    groups_item->setExpanded(true);
     show_status(tr("New configuration."));
     session_log.event("New configuration (untitled)");
 }
@@ -706,6 +770,7 @@ bool MainWindow::open_file(const QString &path)
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
     materials_item->setExpanded(true);
+    groups_item->setExpanded(true);
     if (document.get_added_defaults().empty())
     {
         show_status(tr("Opened %1").arg(path));
@@ -851,6 +916,12 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
     }
     const auto &fluids = configuration.get_materials(MaterialKind::fluid);
     const auto &solids = configuration.get_materials(MaterialKind::solid);
+    const auto &groups = configuration.get_particle_groups();
+    if (selection.node == TreeNode::particle_group && selection.index >= groups.size())
+    {
+        selection = groups.empty() ? TreeSelection{TreeNode::particle_groups}
+                                   : TreeSelection{TreeNode::particle_group, groups.size() - 1};
+    }
     for (const auto &[node, list] : {
              std::make_pair(TreeNode::fluid_material, &fluids),
              std::make_pair(TreeNode::solid_material, &solids),
@@ -885,6 +956,12 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
     {
         make_tree_item(materials_item, to_qstring(solids.at(index).get_name()) + tr("  (solid)"),
                        TreeNode::solid_material, index);
+    }
+    qDeleteAll(groups_item->takeChildren());
+    for (std::size_t index = 0; index < groups.size(); ++index)
+    {
+        make_tree_item(groups_item, to_qstring(groups.at(index).get_name()),
+                       TreeNode::particle_group, index);
     }
     qDeleteAll(sources_item->takeChildren());
     for (std::size_t index = 0; index < sources.size(); ++index)
@@ -985,9 +1062,16 @@ void MainWindow::refresh_settings_editor()
         settings_pages->setCurrentWidget(material_page);
         break;
     }
+    case TreeNode::particle_group:
+        settings_title->setText((items.size() > 1 ? tr("Particle groups") : tr("Particle group")) +
+                                count);
+        refresh_group_page(selected_indices(TreeNode::particle_group), selection.index);
+        settings_pages->setCurrentWidget(group_page);
+        break;
     case TreeNode::regions:
     case TreeNode::sources:
     case TreeNode::materials:
+    case TreeNode::particle_groups:
     case TreeNode::none:
         // Regions and Sources have no settings of their own: their entries are their children
         settings_title->clear();
@@ -1043,6 +1127,23 @@ void MainWindow::refresh_source_page(const std::vector<std::size_t> &sources, st
     source_name_edit->setText(several ? QString() : to_qstring(lead_source.get_name()));
     source_name_edit->setPlaceholderText(several ? tr("(each source keeps its name)") : QString());
     source_name_edit->setEnabled(!several);
+
+    source_group_combo->clear();
+    for (const ParticleGroupDefinition &group : configuration.get_particle_groups())
+    {
+        source_group_combo->addItem(to_qstring(group.get_name()));
+    }
+    const bool same_group = std::all_of(
+        sources.begin(), sources.end(), [&](std::size_t i)
+        { return all_sources.at(i).get_particle_group() == lead_source.get_particle_group(); });
+    if (same_group)
+    {
+        source_group_combo->setCurrentText(to_qstring(lead_source.get_particle_group()));
+    }
+    else
+    {
+        source_group_combo->setCurrentIndex(-1); // blank: the sources have different groups
+    }
 
     source_box_combo->clear();
     for (const PlaygroundSmartBoxDefinition &box : configuration.get_box_regions())
@@ -1165,6 +1266,52 @@ void MainWindow::refresh_material_page(MaterialKind kind, const std::vector<std:
     }
 }
 
+void MainWindow::refresh_group_page(const std::vector<std::size_t> &groups, std::size_t lead)
+{
+    const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
+    const auto &all = configuration.get_particle_groups();
+    const bool several = groups.size() > 1;
+    group_name_edit->setText(several ? QString() : to_qstring(all.at(lead).get_name()));
+    group_name_edit->setPlaceholderText(several ? tr("(each group keeps its name)") : QString());
+    group_name_edit->setEnabled(!several);
+    group_name_edit->setModified(false);
+
+    std::vector<Real> sizes;
+    std::vector<Real> factors;
+    std::vector<Real> lengths;
+    for (const std::size_t index : groups)
+    {
+        sizes.push_back(all.at(index).get_size());
+        factors.push_back(all.at(index).get_kernel_factor());
+        lengths.push_back(all.at(index).get_smoothing_length());
+    }
+    show_numbers(group_size_edit, sizes);
+    show_numbers(group_kernel_factor_edit, factors);
+    const bool same_length = std::all_of(lengths.begin(), lengths.end(),
+                                         [&lengths](Real l) { return l == lengths.front(); });
+    group_smoothing_length->setText(same_length && !lengths.empty()
+                                        ? tr("%1 m").arg(QString::number(lengths.front(), 'g', 6))
+                                        : tr("(several)"));
+
+    // The materials: the fluids, then the solids; the item data is the name
+    group_material_combo->clear();
+    for (const MaterialKind kind : {MaterialKind::fluid, MaterialKind::solid})
+    {
+        for (const MaterialDefinition &material : configuration.get_materials(kind))
+        {
+            group_material_combo->addItem(
+                to_qstring(material.get_name()) +
+                    (kind == MaterialKind::fluid ? tr("  (fluid)") : tr("  (solid)")),
+                to_qstring(material.get_name()));
+        }
+    }
+    const std::string &lead_material = all.at(lead).get_material();
+    const bool same_material = std::all_of(groups.begin(), groups.end(), [&](std::size_t i)
+                                           { return all.at(i).get_material() == lead_material; });
+    group_material_combo->setCurrentIndex(
+        same_material ? group_material_combo->findData(to_qstring(lead_material)) : -1);
+}
+
 void MainWindow::show_selection_in_3d(const std::vector<TreeSelection> &selection)
 {
     const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
@@ -1206,7 +1353,8 @@ void MainWindow::update_actions()
     const auto deletable = [](const TreeSelection &item)
     {
         return item.node == TreeNode::box || item.node == TreeNode::source ||
-               item.node == TreeNode::fluid_material || item.node == TreeNode::solid_material;
+               item.node == TreeNode::fluid_material || item.node == TreeNode::solid_material ||
+               item.node == TreeNode::particle_group;
     };
     const bool all_deletable = !items.empty() && std::all_of(items.begin(), items.end(), deletable);
     duplicate_box_action->setEnabled(items.size() == 1 && items.front().node == TreeNode::box);
@@ -1226,6 +1374,10 @@ void MainWindow::update_actions()
         else if (node == TreeNode::fluid_material || node == TreeNode::solid_material)
         {
             text = tr("&Delete material");
+        }
+        else if (node == TreeNode::particle_group)
+        {
+            text = tr("&Delete particle group");
         }
         delete_box_action->setText(text);
     }
@@ -1300,6 +1452,10 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
         return sources_item;
     case TreeNode::source:
         return sources_item->child(static_cast<int>(selection.index));
+    case TreeNode::particle_groups:
+        return groups_item;
+    case TreeNode::particle_group:
+        return groups_item->child(static_cast<int>(selection.index));
     case TreeNode::materials:
         return materials_item;
     case TreeNode::fluid_material:
@@ -1387,6 +1543,14 @@ void MainWindow::fill_tree_menu(QMenu &menu, TreeNode node) const
     {
         menu.addAction(delete_box_action);
     }
+    if (node == TreeNode::particle_groups || node == TreeNode::particle_group)
+    {
+        menu.addAction(add_group_action);
+    }
+    if (node == TreeNode::particle_group)
+    {
+        menu.addAction(delete_box_action);
+    }
     if (node == TreeNode::sources || node == TreeNode::source)
     {
         menu.addAction(add_source_action);
@@ -1448,6 +1612,14 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
     saved =
         save({TreeNode::sources}, QStringLiteral("ui_add_volumetric_source.png"), true) && saved;
     saved = save({TreeNode::materials}, QStringLiteral("ui_add_material.png"), true) && saved;
+    saved = save({TreeNode::particle_groups}, QStringLiteral("ui_add_particle_group.png"), true) &&
+            saved;
+    if (!configuration.get_particle_groups().empty())
+    {
+        saved =
+            save({TreeNode::particle_group, 0}, QStringLiteral("ui_particle_group.png"), false) &&
+            saved;
+    }
     if (!configuration.get_materials(MaterialKind::fluid).empty())
     {
         saved =
@@ -1542,7 +1714,8 @@ void MainWindow::on_delete_selected()
     const std::vector<std::size_t> sources = selected_indices(TreeNode::source);
     const std::vector<std::size_t> fluids = selected_indices(TreeNode::fluid_material);
     const std::vector<std::size_t> solids = selected_indices(TreeNode::solid_material);
-    if (boxes.empty() && sources.empty() && fluids.empty() && solids.empty())
+    const std::vector<std::size_t> groups = selected_indices(TreeNode::particle_group);
+    if (boxes.empty() && sources.empty() && fluids.empty() && solids.empty() && groups.empty())
     {
         return;
     }
@@ -1556,6 +1729,10 @@ void MainWindow::on_delete_selected()
     {
         next = {TreeNode::source, sources.front()};
     }
+    else if (!groups.empty())
+    {
+        next = {TreeNode::particle_group, groups.front()};
+    }
     else if (!fluids.empty())
     {
         next = {TreeNode::fluid_material, fluids.front()};
@@ -1565,9 +1742,9 @@ void MainWindow::on_delete_selected()
         next = {TreeNode::solid_material, solids.front()};
     }
     try_edit(
-        [this, &boxes, &sources, &fluids, &solids, &next]
+        [this, &boxes, &sources, &fluids, &solids, &groups, &next]
         {
-            document.remove_items(boxes, sources, fluids, solids);
+            document.remove_items(boxes, sources, fluids, solids, groups);
             return next;
         });
 }
@@ -1578,6 +1755,73 @@ void MainWindow::on_add_material(MaterialKind kind)
         kind == MaterialKind::fluid ? TreeNode::fluid_material : TreeNode::solid_material;
     try_edit([this, kind, node] { return TreeSelection{node, document.add_material(kind)}; });
     materials_item->setExpanded(true); // show the new material
+}
+
+void MainWindow::on_add_particle_group()
+{
+    try_edit([this]
+             { return TreeSelection{TreeNode::particle_group, document.add_particle_group()}; });
+    groups_item->setExpanded(true); // show the new group
+}
+
+void MainWindow::on_group_name_edited()
+{
+    const TreeSelection selection = lead_selection();
+    if (refreshing || selection.node != TreeNode::particle_group || !group_name_edit->isModified())
+    {
+        return;
+    }
+    ParticleGroupDefinition group =
+        document.get_configuration().get_particle_groups().at(selection.index);
+    group.set_name(group_name_edit->text().toStdString());
+    try_edit(
+        [this, &selection, &group]
+        {
+            document.replace_particle_group(selection.index, group);
+            return selection;
+        });
+}
+
+void MainWindow::on_group_property_edited(ParticleGroupProperty property, QLineEdit *field)
+{
+    const TreeSelection selection = lead_selection();
+    if (refreshing || selection.node != TreeNode::particle_group || !field->isModified())
+    {
+        return;
+    }
+    bool ok = false;
+    const double value = QLocale::c().toDouble(field->text(), &ok);
+    if (!ok)
+    {
+        return; // empty, or not a number yet: nothing to apply
+    }
+    const std::vector<std::size_t> groups = selected_indices(TreeNode::particle_group);
+    try_edit(
+        [this, &selection, &groups, property, value]
+        {
+            document.set_particle_groups_property(groups, property, static_cast<Real>(value));
+            return selection;
+        },
+        true);
+}
+
+void MainWindow::on_group_material_chosen(int combo_index)
+{
+    const TreeSelection selection = lead_selection();
+    if (refreshing || selection.node != TreeNode::particle_group || combo_index < 0)
+    {
+        return;
+    }
+    const std::string material =
+        group_material_combo->itemData(combo_index).toString().toStdString();
+    const std::vector<std::size_t> groups = selected_indices(TreeNode::particle_group);
+    try_edit(
+        [this, &selection, &groups, &material]
+        {
+            document.set_particle_groups_material(groups, material);
+            return selection;
+        },
+        true);
 }
 
 std::optional<MaterialKind> MainWindow::selected_material_kind() const
@@ -1692,6 +1936,24 @@ void MainWindow::on_source_box_chosen(int combo_index)
         [this, &selection, &sources, &box]
         {
             document.set_sources_box_region(sources, box);
+            return selection;
+        },
+        true);
+}
+
+void MainWindow::on_source_group_chosen(int combo_index)
+{
+    const TreeSelection selection = lead_selection();
+    if (refreshing || selection.node != TreeNode::source || combo_index < 0)
+    {
+        return;
+    }
+    const std::string group = source_group_combo->itemText(combo_index).toStdString();
+    const std::vector<std::size_t> sources = selected_indices(TreeNode::source);
+    try_edit(
+        [this, &selection, &sources, &group]
+        {
+            document.set_sources_particle_group(sources, group);
             return selection;
         },
         true);

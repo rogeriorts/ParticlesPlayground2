@@ -61,6 +61,13 @@ ParticlesPlaygroundConfiguration two_boxes()
     configuration.set_project_name("sources");
     configuration.add_box_region(limits_box("tank", {0, 0, 0}, {2, 1, 1}));
     configuration.add_box_region(limits_box("water column", {0, 0, 0}, {0.4, 0.4, 0.4}));
+    MaterialDefinition water(MaterialKind::fluid);
+    water.set_name("water");
+    configuration.add_material(water);
+    ParticleGroupDefinition particles;
+    particles.set_name("particles");
+    particles.set_material("water");
+    configuration.add_particle_group(particles);
     return configuration;
 }
 
@@ -69,6 +76,7 @@ VolumetricSource source_in(const std::string &name, const std::string &box)
     VolumetricSource source;
     source.set_name(name);
     source.set_box_region(box);
+    source.set_particle_group("particles");
     return source;
 }
 } // namespace
@@ -230,4 +238,57 @@ TEST_CASE("a seed point on a face of its box is inside")
     VolumetricSource corner = source_in("corner", "tank");
     corner.set_custom_seed_point({2, 1, 1});
     CHECK_NOTHROW(configuration.add_volumetric_source(corner));
+}
+
+TEST_CASE("a volumetric source has the particle group of its particles")
+{
+    const auto configuration = ParticlesPlaygroundConfiguration::read_file(data("sources.json"));
+    CHECK(configuration.get_volumetric_sources().at(0).get_particle_group() == "water particles");
+
+    SECTION("it is required, and must name a particle group")
+    {
+        CHECK_THROWS_WITH(
+            read_changed("no_group", [](json &c) { first_source(c).erase("particle_group"); }),
+            ContainsSubstring("sources > volumetric_sources[0]") &&
+                ContainsSubstring("\"particle_group\" is missing"));
+        CHECK_THROWS_WITH(
+            read_changed("unknown_group", [](json &c) { first_source(c)["particle_group"] = "x"; }),
+            ContainsSubstring("no particle group named \"x\""));
+        CHECK_THROWS_WITH(
+            read_changed("group_not_text", [](json &c) { first_source(c)["particle_group"] = 1; }),
+            ContainsSubstring("\"particle_group\" must be the name of a particle group"));
+    }
+    SECTION("it is written after the name")
+    {
+        const fs::path path = fs::temp_directory_path() / "ppg2_sources_group_written.json";
+        configuration.write_file(path);
+        std::ifstream in(path);
+        const nlohmann::ordered_json written = nlohmann::ordered_json::parse(in);
+        const auto &source = written.at("sources").at("volumetric_sources").at(0);
+        auto key = source.begin();
+        ++key;
+        CHECK(key.key() == "particle_group");
+        CHECK(source.at("particle_group") == "water particles");
+    }
+}
+
+TEST_CASE("editing the particle groups keeps the volumetric sources valid")
+{
+    ParticlesPlaygroundConfiguration configuration =
+        ParticlesPlaygroundConfiguration::read_file(data("sources.json"));
+
+    SECTION("renaming a group: its sources follow the new name")
+    {
+        ParticleGroupDefinition group = configuration.get_particle_groups().at(0);
+        group.set_name("big particles");
+        configuration.replace_particle_group(0, group);
+        CHECK(configuration.get_volumetric_sources().at(2).get_particle_group() == "big particles");
+    }
+    SECTION("a group used by a source cannot be deleted")
+    {
+        CHECK_THROWS_WITH(configuration.remove_particle_group(0),
+                          ContainsSubstring("is used by the volumetric source \"water\""));
+        configuration.remove_particle_group(1); // "fine particles": not used
+        CHECK(configuration.get_particle_groups().size() == 1);
+    }
 }

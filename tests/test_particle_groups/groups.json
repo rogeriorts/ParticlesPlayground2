@@ -1,0 +1,25 @@
+{
+    "project_name": "groups",
+    "materials": {
+        "fluid_materials": [
+            { "name": "water", "density": 1000.0, "viscosity": 0.001 }
+        ],
+        "solid_materials": [
+            { "name": "steel", "density": 7850.0, "youngs_modulus": 2.0e11 }
+        ]
+    },
+    "particle_groups": [
+        {
+            "name": "water particles",
+            "size": 0.01,
+            "kernel_factor": 1.3,
+            "material": "water"
+        },
+        {
+            "name": "wall particles",
+            "size": 0.005,
+            "kernel_factor": 1.5,
+            "material": "steel"
+        }
+    ]
+}

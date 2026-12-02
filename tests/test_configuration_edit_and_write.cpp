@@ -286,9 +286,9 @@ TEST_CASE("the solver can take a configuration from memory")
 TEST_CASE("the top-level keys have one fixed order: the order of the project tree")
 {
     // Project, Regions, Materials, Sources, Domain in the tree
-    CHECK(
-        ParticlesPlaygroundConfiguration::top_level_keys() ==
-        std::vector<std::string>{"project_name", "box_regions", "materials", "sources", "domain"});
+    CHECK(ParticlesPlaygroundConfiguration::top_level_keys() ==
+          std::vector<std::string>{"project_name", "box_regions", "materials", "particle_groups",
+                                   "sources", "domain"});
 
     // A file with every option, written by hand in another order, is saved in the fixed order
     const fs::path folder = scratch_folder("fixed_order");
@@ -296,8 +296,11 @@ TEST_CASE("the top-level keys have one fixed order: the order of the project tre
     {
         std::ofstream out(path);
         out << R"({
-            "sources": { "volumetric_sources": [ { "name": "s", "box_region": "tank" } ] },
+            "sources": { "volumetric_sources": [ { "name": "s", "particle_group": "g",
+                                                  "box_region": "tank" } ] },
             "domain": { "box_region": "tank" },
+            "particle_groups": [ { "name": "g", "size": 0.01, "kernel_factor": 1.3,
+                                   "material": "w" } ],
             "materials": { "fluid_materials": [ { "name": "w", "density": 1000,
                                                   "viscosity": 0.001 } ] },
             "box_regions": [ { "name": "tank", "center": { "x": 0, "y": 0, "z": 0 },
