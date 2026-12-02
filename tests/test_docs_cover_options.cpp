@@ -1,6 +1,6 @@
 #include <fstream>
 #include <iterator>
-#include <solver/particles_playground_solver.h>
+#include <configuration/particles_playground_configuration.h>
 #include <string>
 
 // this include must be the last one
@@ -15,7 +15,7 @@ TEST_CASE("every json key the solver reads is documented in the user manual")
     const std::string manual((std::istreambuf_iterator<char>(manual_file)),
                              std::istreambuf_iterator<char>());
 
-    const auto keys = ParticlesPlaygroundSolver::option_keys();
+    const auto keys = ParticlesPlaygroundConfiguration::option_keys();
     REQUIRE(!keys.empty());
 
     for (const std::string &key : keys)

@@ -76,6 +76,9 @@ vcpkg_installed/
 # ---------------------------------------------------------------------------
 # Logs and temporary files
 # ---------------------------------------------------------------------------
+# Scratch folder: copies of configuration files to open and edit in the window
+# (so the files in examples/ and tests/ are never saved over)
+/tmp/
 *.log
 *.tmp
 *.temp

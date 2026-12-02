@@ -1,11 +1,18 @@
 # ParticlesPlayground2 — User Manual
 
 This manual explains how to set up a simulation. A simulation is described by a
-single **configuration file**: a JSON file that you write. As the solver grows,
-new options will be added here.
+single **configuration file**: a JSON file. You can make it in two ways, and
+this manual shows both for every option:
+
+- **in the ParticlesPlayground2 window** (section 3): you click and type, and
+  you see the result in 3D while you edit;
+- **by hand, in a text editor**: you write the JSON yourself.
+
+Both ways read and write the same file, so you can switch between them at any
+time. As the solver grows, new options will be added here.
 
 > **Status:** the solver currently reads three options: `project_name`,
-> `box_regions` and `domain`. The list of options below is complete for the
+> `box_regions` and `domain` (with its `box_region` and `ruler_divisions`). The list of options below is complete for the
 > current version.
 
 ---
@@ -14,16 +21,19 @@ new options will be added here.
 
 The configuration file is a plain text file, written in
 [JSON](https://www.json.org), that holds all the settings of one simulation.
-You can create it with any text editor (Notepad, VS Code, ...). Save it with
-the extension `.json`, for example `my_project.json`.
+Save it with the extension `.json`, for example `my_project.json`.
 
-JSON has a few simple rules:
+If you write it by hand (with Notepad, VS Code, ...), JSON has a few simple
+rules:
 
 - The whole file is wrapped in curly braces `{ ... }`.
 - Each option is a pair `"key": value`.
 - Text values go inside double quotes: `"like this"`.
 - Pairs are separated by commas. There is **no comma after the last pair**.
 - Keys are case sensitive: `project_name` is not `Project_Name`.
+- Decimal numbers use a dot: `1.5`, not `1,5`.
+
+The window follows these rules for you.
 
 ## 2. Minimal example
 
@@ -33,9 +43,86 @@ JSON has a few simple rules:
 }
 ```
 
-This is a complete and valid configuration file.
+This is a complete and valid configuration file. In the window, it is what you
+get with **File > New** after you type a name in **Project** (section 4).
 
-## 3. Options
+## 3. The ParticlesPlayground2 window
+
+Start it from PowerShell **in the project folder**, with or without a file:
+
+```powershell
+cd C:\repos\ParticlesPlayground2
+.\build\release\src\gui\ppg_gui.exe
+.\build\release\src\gui\ppg_gui.exe examples\03_dam_break_3d.json
+```
+
+![The window with the project tree, the Settings Editor and the 3D view](images/ui_project.png)
+
+The window has three parts, from left to right:
+
+| Part | What it is |
+|---|---|
+| **Project tree** | the contents of the configuration file, as a tree. Click an item to edit it |
+| **Settings Editor** | the settings of the item selected in the project tree |
+| **3D view** | the **domain** box with its ruler (always), and the **selected box region** with thick red edges. The other box regions are not drawn, so the view stays clear; click one in the project tree to see it |
+
+The **status bar** at the bottom says what happened, and, in red, why a change
+was not accepted.
+
+**How the project tree matches the file.** Each option at the top level of the
+configuration file is an item of the tree:
+
+| In the configuration file | In the project tree |
+|---|---|
+| `project_name` | **Project** |
+| `box_regions` | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
+| `domain` | **Domain** |
+
+What is *inside* an option appears either as children in the tree (the box
+regions under Regions) or as settings in the Settings Editor (the name and the
+size of a box region). Regions only holds the box regions, so when you click it
+the Settings Editor is empty. Click the small arrow next to Regions to fold or
+unfold the list; it starts unfolded.
+
+**How editing works**
+
+- A change is applied when you press **Enter**, leave the field, or click a
+  spin box arrow. The 3D view updates at once and the camera stays where you
+  put it.
+- Numbers use a **dot** as the decimal separator (`1.5`), as in the
+  configuration file, even if Windows is set to use a comma.
+- A change that would make the configuration invalid is **not applied**. For
+  example a name already used by another box region, an empty name, or a
+  dimension of 0. The status bar says why in red, and the fields go back to
+  the last valid values. The rules are the same as in sections 4 and 5.
+- An asterisk `*` in the window title means there are unsaved changes. Closing
+  the window, opening another file or starting a new one asks whether to save
+  them first.
+
+**Menus and shortcuts**
+
+| Menu | Shortcut | What it does |
+|---|---|---|
+| File > New | `Ctrl+N` | start an empty configuration |
+| File > Open... | `Ctrl+O` | open a configuration file |
+| File > Save | `Ctrl+S` | save to the current file (asks for a name the first time) |
+| File > Save As... | `Ctrl+Shift+S` | save to a new file (`.json` is added if you leave it out) |
+| File > Quit | `Ctrl+Q` | close the window |
+| Edit > Add box region | `Ctrl+B` | add a box region (also: right-click **Regions**) |
+| Edit > Duplicate box region | `Ctrl+D` | copy the selected box region (also: right-click it) |
+| Edit > Delete box region | `Delete` (in the project tree) | delete the selected box region (also: right-click it) |
+| View > Reset camera | `Ctrl+R` | see all the box regions again from the starting angle |
+
+The mouse controls of the 3D view are the same as in section 7.
+
+**About saved files.** The window writes the keys in a fixed order
+(`project_name`, `domain`, `box_regions`), indented, with each box in the form
+you chose. Numbers keep full precision. The fields in the window show 6
+decimals: if you edit a box region in the window, its values are saved with
+those 6 decimals. A file is saved safely: if saving fails (for example the
+folder does not exist), the old file is not damaged.
+
+## 4. Options
 
 ### `project_name`
 
@@ -43,10 +130,22 @@ This is a complete and valid configuration file.
 |---|---|
 | **Type** | text (string) |
 | **Required** | yes |
+| **In the window** | project tree > **Project** > Name |
 | **Example** | `"project_name": "dam_break"` |
 
 The name of your project. It is read when the solver loads the file and is
 stored in the solver as `project_name`.
+
+**In the window:** click **Project** in the project tree and type the name in
+**Name**.
+
+![Project selected: the Settings Editor shows the project name](images/ui_project.png)
+
+**In the configuration file:**
+
+```json
+"project_name": "dam_break"
+```
 
 Tips for choosing a name:
 
@@ -61,20 +160,11 @@ Tips for choosing a name:
 |---|---|
 | **Type** | list of boxes |
 | **Required** | no (default: no boxes) |
+| **In the window** | project tree > **Regions** (one child per box region) |
 
 A list of box-shaped regions. Boxes are axis-aligned (their faces are parallel
-to the x, y and z axes). Each box is written between braces, and the boxes are
-separated by commas inside square brackets `[ ... ]`.
-
-A point or size in 3D (such as `center`) is written as an object with the
-three coordinates:
-
-```json
-{ "x": 0.0, "y": 0.0, "z": 0.0 }
-```
-
-Every box has a `name` and is defined in **one of two ways** (choose one,
-never both).
+to the x, y and z axes). Every box has a `name` and is defined in **one of two
+ways** (choose one, never both).
 
 **Name (required for every box)**
 
@@ -101,8 +191,49 @@ tell you what the box is.
 | `lower_limit` | the corner with the smallest x, y and z |
 | `upper_limit` | the opposite corner with the largest x, y and z. Each coordinate must be greater than the one in `lower_limit` |
 
-Whichever way you use, the solver works out the other values for you. The two
-boxes below are the same box:
+Whichever way you use, the solver works out the other values for you.
+
+#### In the window
+
+**Add a box region:** right-click **Regions** in the project tree and choose
+**Add box region** (or press `Ctrl+B`). The new box region is a 1 x 1 x 1 cube
+at the origin, named `box` (then `box 2`, `box 3`, ...). It appears as a child
+of Regions and is selected, ready to edit.
+
+![Right-click Regions to add a box region](images/ui_add_box_region.png)
+
+**Edit a box region:** click it in the project tree. It appears in the 3D view
+with thick red edges (box regions that are not selected are not drawn, except
+the domain). The Settings Editor shows:
+
+- **Name**: the `name` of the box;
+- **Defined by**: *Center and dimensions* (way A) or *Lower and upper limits*
+  (way B). Changing it does not move the box: the fields just show the same box
+  the other way, and the file will be saved in the way you chose;
+- the x, y and z values: **Center** and **Dimensions**, or **Lower limit** and
+  **Upper limit**.
+
+![A box region selected: its settings, and its red edges in the 3D view](images/ui_box_region.png)
+
+**Copy or delete a box region:** right-click it and choose **Duplicate box
+region** (the copy, named `<name> copy`, comes right after it) or **Delete box
+region**. You can also select it and press `Ctrl+D` or `Delete`.
+
+The box regions are kept in the order of the tree; the first one is box 0.
+Renaming the domain box keeps it as the domain. Deleting the domain box
+removes the domain.
+
+#### In the configuration file
+
+Each box is written between braces, and the boxes are separated by commas
+inside square brackets `[ ... ]`. A point or size in 3D (such as `center`) is
+written as an object with the three coordinates:
+
+```json
+{ "x": 0.0, "y": 0.0, "z": 0.0 }
+```
+
+The two boxes below are the same box, written in the two ways:
 
 ```json
 { "name": "a", "center": { "x": 1, "y": 0, "z": 0 }, "dimensions": { "x": 2, "y": 2, "z": 2 } }
@@ -140,19 +271,47 @@ The boxes are kept in the same order as in the file (the first one is box 0).
 
 | | |
 |---|---|
-| **Type** | text: the `name` of one of the boxes in `box_regions` |
+| **Type** | a group of two settings: `box_region` and `ruler_divisions` |
 | **Required** | no (default: no domain) |
-| **Example** | `"domain": "tank"` |
+| **In the window** | project tree > **Domain** > Box region, Ruler divisions |
+| **Example** | `"domain": { "box_region": "tank", "ruler_divisions": 10 }` |
 
 The domain is the region of space where the simulation happens. You define it
 in two steps: first describe the box in `box_regions`, then give its name to
-`domain`. The box stays in `box_regions` too, so the post processor still
-draws it.
+the domain. The box stays in `box_regions` too.
+
+| Setting | Meaning |
+|---|---|
+| `box_region` | **required**. The `name` of one of the boxes in `box_regions`. The name must match exactly, including upper and lower case letters |
+| `ruler_divisions` | optional, default `10`. A whole number from 1 to 100: in how many equal parts the ruler of the domain is cut (see below) |
+
+**The ruler.** The domain box is always drawn in 3D with a **ruler** along the
+three edges that start at its lower corner (`lower_limit`): one along x, one
+along y and one along z. Each edge is cut in `ruler_divisions` equal parts;
+each cut has a tick mark and its coordinate, and each edge has its name (`x`,
+`y`, `z`) just past its end. For example the tank below goes from x = -0.02 to
+x = 1.62; with 10 divisions the x ticks are at -0.02, 0.144, 0.308, ..., 1.62.
+When the labels would cover each other on the screen (an edge seen almost end
+on, or many divisions), some labels are hidden until you zoom in or turn the
+view; the coordinates at the two ends of each edge come first, and all the tick
+marks stay drawn.
+
+**In the window:** click **Domain** in the project tree. Choose a box region in
+the **Box region** list, or **(none)** for no domain, and set **Ruler
+divisions** (it can be changed only when there is a domain). The chosen box
+region is marked "(domain)" under Regions.
+
+![Domain selected: choose one of the box regions and the ruler divisions](images/ui_domain.png)
+
+**In the configuration file:**
 
 ```json
 {
     "project_name": "dam_break_3d",
-    "domain": "tank",
+    "domain": {
+        "box_region": "tank",
+        "ruler_divisions": 10
+    },
     "box_regions": [
         {
             "name": "tank",
@@ -169,10 +328,20 @@ draws it.
 ```
 
 The domain can be any of the boxes, and `domain` can be written before or after
-`box_regions` in the file. The name must match exactly, including upper and
-lower case letters.
+`box_regions` in the file. `ruler_divisions` can be left out:
 
-## 4. Common mistakes
+```json
+"domain": { "box_region": "tank" }
+```
+
+> **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
+> That form is not read anymore; write `"domain": { "box_region": "tank" }`.
+
+## 5. Common mistakes
+
+In the window, the status bar shows the same messages in red, and the change
+is not applied. When you write the file by hand, the solver, the 3D viewer and
+the window (File > Open) show them when they read the file.
 
 | Problem | What you see | Fix |
 |---|---|---|
@@ -182,8 +351,11 @@ lower case letters.
 | `project_name` is not text, e.g. `"project_name": 5` | A json type error | Put the value in double quotes. |
 | A box has no `name` | `box_regions[<n>]: the box has no "name"` | Add a `"name"` to the box. `<n>` is the position of the box, starting at 0. |
 | Two boxes have the same `name` | `box_regions[<n>]: the name "<name>" is already used by box_regions[<m>]` | Rename one of the two boxes. |
-| `domain` names a box that does not exist (or the case is different, e.g. `"Tank"` for `"tank"`) | `domain: there is no box named "<name>" in box_regions` | Use the exact name of one of the boxes. |
-| `domain` is not text, e.g. `"domain": 3` | `domain: must be the name of a box in box_regions (text)` | Write the box name in double quotes. |
+| `box_region` names a box that does not exist (or the case is different, e.g. `"Tank"` for `"tank"`) | `domain: there is no box named "<name>" in box_regions` | Use the exact name of one of the boxes. |
+| `domain` is written as a name, e.g. `"domain": "tank"` (the old form) | `domain: must be written as { "box_region": "<box name>", "ruler_divisions": 10 }` | Write `"domain": { "box_region": "tank" }`. |
+| `domain` has no `box_region` | `domain: "box_region" is missing` | Add `"box_region": "<box name>"`. |
+| `box_region` is not text, e.g. `"box_region": 3` | `domain: "box_region" must be the name of a box in box_regions (text)` | Write the box name in double quotes. |
+| `ruler_divisions` is 0, negative, more than 100, has decimals or is text | `domain: "ruler_divisions" must be a whole number from 1 to 100` | Write a whole number such as `10`, without quotes. |
 | A box `name` is empty (`""`) or is not text (e.g. `42`) | `box_regions[<n>]: "name" must not be empty` (or `"name" must be text`) | Give the box a name written in double quotes. |
 | A box uses both ways of definition, or neither | `box_regions[<n>]: define the box either with "center" and "dimensions" or with "lower_limit" and "upper_limit"` | Keep only one way. |
 | A box has `center` but no `dimensions` (or `lower_limit` without `upper_limit`) | A json error saying the key was not found | Add the missing key. |
@@ -193,22 +365,38 @@ lower case letters.
 Tip: paste your file into any online JSON validator, or open it in VS Code,
 which underlines JSON mistakes for you.
 
-## 5. Creating a configuration file step by step
+## 6. Creating a configuration file step by step
+
+**In the window**
+
+1. Start the window (section 3) and choose **File > New**.
+2. Click **Project** and type your project name in **Name**.
+3. Right-click **Regions** > **Add box region**, and set its name and size.
+   Repeat for each box region.
+4. Click **Domain**, choose the box region where the simulation happens, and
+   set the **Ruler divisions** if 10 does not suit you.
+5. **File > Save** and choose a file name, for example `my_project.json`.
+
+**By hand**
 
 1. Create a new text file named `my_project.json`.
 2. Paste the minimal example from section 2.
 3. Replace `my_first_project` with your own project name.
-4. Save the file.
-5. Give the path of this file to the solver.
+4. Add `box_regions` and `domain` if you need them (section 4).
+5. Save the file. You can open it in the window to check it in 3D.
 
-## 6. Looking at your configuration file in 3D
+## 7. Looking at your configuration file in 3D (without the window)
 
 The **post processor** reads a configuration file and opens a 3D window that
-shows what you described. Use it to check that your boxes are where you think
-they are. For now it draws the `box_regions`:
+only shows what you described, without editing. Use it to check that your
+boxes are where you think they are. Unlike the window, it draws **all** the
+`box_regions`:
 
-- the **faces** of each box are transparent, with a different color for each box;
+- the **faces** of each box are transparent, with a different color for each box
+  (a box has the same color here and in the window);
 - the **edges** are black lines, 3 pixels wide;
+- the **domain** box has its ruler, with the x, y and z coordinates (see
+  `domain` in section 4);
 - the camera starts looking at the scene from an angle, with **all the boxes
   in view**.
 
@@ -236,7 +424,7 @@ to try, for example:
 
 (Build it first with `scripts\setup.ps1`, see the Developer Guide.)
 
-**Controls**
+**Controls** (the same in the 3D view of the ParticlesPlayground2 window)
 
 | Action | What it does |
 |---|---|
@@ -244,11 +432,11 @@ to try, for example:
 | Middle mouse button, drag (or Shift + left button) | move the view sideways |
 | Right mouse button, drag (or mouse wheel) | zoom in and out |
 | `r` | reset the camera to see everything again |
-| `q` or `e` | close the window |
+| `q` or `e` | close the window (post processor only) |
 
 The vertical direction of the window is the **y axis**. If the file has no
 `box_regions`, the program prints a warning and shows an empty window. If the
-file has a mistake, it prints the error message (see section 4) and closes.
+file has a mistake, it prints the error message (see section 5) and closes.
 
 **Saving a picture.** Add `--screenshot` and a file name to save the view as a
 PNG image instead of opening a window:
@@ -260,4 +448,4 @@ PNG image instead of opening a window:
 ---
 
 *Developers: see the [Developer Guide](developer_guide.md) for how the solver
-reads this file.*
+reads this file and how the window is built.*

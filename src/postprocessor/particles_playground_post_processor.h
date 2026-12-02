@@ -1,34 +1,102 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <postprocessor/ruler_geometry.h>
 #include <solver/particles_playground_solver.h>
+#include <vector>
+#include <vtkActor.h>
+#include <vtkBillboardTextActor3D.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkSmartPointer.h>
 
+// What happens to the camera when the scene is rebuilt.
+enum class CameraUpdate : std::uint8_t
+{
+    reset, // frame all the boxes again (opening a file)
+    keep,  // leave the view where the user put it (editing a value)
+};
+
+// Which box regions are drawn.
+enum class BoxVisibility : std::uint8_t
+{
+    all,                    // every box (the ppg_postprocessor viewer)
+    domain_and_highlighted, // the domain box and the highlighted box (the user interface)
+};
+
 // Shows the content of a configuration file in a 3D window (VTK).
-// For now it draws the box regions: transparent faces and black 3 pixel edges. The camera
-// starts with every box in view.
+// It draws the box regions (transparent faces and black 3 pixel edges) and, on the domain box, a
+// ruler with the x, y and z coordinates along its edges from the lower corner. The camera starts
+// with every box in view. One box can be highlighted (the box selected in the user interface).
 class ParticlesPlaygroundPostProcessor
 {
   public:
     // Look of the scene
     static constexpr double face_opacity = 0.3;
     static constexpr double edge_line_width = 3.0;
+    static constexpr double highlight_line_width = 6.0;
+    static constexpr std::array<double, 3> highlight_color{0.85, 0.1, 0.1};
+    static constexpr double ruler_line_width = 2.0;
+    static constexpr int ruler_label_font_size = 14;
+    static constexpr int ruler_title_font_size = 20;
+    // Smallest gap between two ruler labels on the screen; a label closer than this to a more
+    // important one is hidden for that frame.
+    static constexpr double ruler_label_padding = 4.0;
     static constexpr int default_window_width = 1280;
     static constexpr int default_window_height = 800;
 
+    // Uses its own render window (a separate window, or off screen for screenshots).
     ParticlesPlaygroundPostProcessor();
+    // Draws into a render window that belongs to someone else, e.g. the one inside the Qt
+    // widget of the user interface.
+    explicit ParticlesPlaygroundPostProcessor(vtkSmartPointer<vtkRenderWindow> window);
     ~ParticlesPlaygroundPostProcessor();
     ParticlesPlaygroundPostProcessor(const ParticlesPlaygroundPostProcessor &) = delete;
     ParticlesPlaygroundPostProcessor &operator=(const ParticlesPlaygroundPostProcessor &) = delete;
     ParticlesPlaygroundPostProcessor(ParticlesPlaygroundPostProcessor &&) = delete;
     ParticlesPlaygroundPostProcessor &operator=(ParticlesPlaygroundPostProcessor &&) = delete;
 
-    // Reads the configuration file with the solver and builds the scene from it.
-    // Throws what ParticlesPlaygroundSolver::read_configuration_file throws. On error the scene
-    // is left as it was.
+    // Reads the configuration file and builds the scene from it.
+    // Throws what ParticlesPlaygroundConfiguration::read_file throws. On error the scene is left
+    // as it was.
     void read_configuration_file(const std::filesystem::path &json_path);
+
+    // Shows a configuration that is already in memory (for example one being edited in the user
+    // interface): the scene is rebuilt from it. Use CameraUpdate::keep while editing, so the
+    // view does not jump.
+    void set_configuration(const ParticlesPlaygroundConfiguration &configuration,
+                           CameraUpdate camera = CameraUpdate::reset);
+
+    // Points the camera at the scene from the starting angle, with every box in view (also the
+    // boxes that are not drawn, so selecting one later does not need a camera move).
+    void reset_camera();
+
+    // Highlights one box (thick colored edges), or none. An index that is not a box clears the
+    // highlight. The highlight is kept when the scene is rebuilt, while the box exists.
+    void set_highlighted_box(std::optional<std::size_t> box_index);
+    [[nodiscard]] std::optional<std::size_t> get_highlighted_box() const
+    {
+        return highlighted_box;
+    }
+
+    // Which boxes are drawn (default: all). The camera does not move.
+    void set_box_visibility(BoxVisibility visibility);
+    [[nodiscard]] BoxVisibility get_box_visibility() const
+    {
+        return box_visibility;
+    }
+    // Positions in box_regions of the boxes drawn now, in order.
+    [[nodiscard]] std::vector<std::size_t> get_shown_boxes() const;
+
+    // Number of divisions of the ruler on the domain box (from the configuration).
+    [[nodiscard]] int get_ruler_divisions() const
+    {
+        return ruler_divisions;
+    }
 
     // Opens the window and runs the interaction loop until the window is closed.
     void show();
@@ -52,10 +120,32 @@ class ParticlesPlaygroundPostProcessor
     }
 
   private:
-    void build_scene();
-    void reset_camera();
+    // A text of the ruler, with its size on the screen (measured once, it does not change).
+    struct RulerText
+    {
+        vtkSmartPointer<vtkBillboardTextActor3D> actor;
+        std::array<double, 3> position{};
+        LabelAnchor anchor{LabelAnchor::centered};
+        double width{0.0};
+        double height{0.0};
+    };
+
+    void build_scene(CameraUpdate camera);
+    void build_highlight();
+    void build_ruler();
+    void add_ruler_text(const RulerLabel &label, int font_size, bool bold);
+    // Runs before every frame: hides the ruler labels that would cover a more important one.
+    void place_ruler_labels();
+    [[nodiscard]] bool is_box_shown(std::size_t box_index) const;
 
     ParticlesPlaygroundSolver solver;
+    int ruler_divisions{ParticlesPlaygroundConfiguration::default_ruler_divisions};
     vtkSmartPointer<vtkRenderer> renderer;
     vtkSmartPointer<vtkRenderWindow> render_window;
+    vtkSmartPointer<vtkActor> highlight_actor;
+    std::optional<std::size_t> highlighted_box;
+    BoxVisibility box_visibility{BoxVisibility::all};
+    // Axis titles first, then the tick labels in the order of ruler_label_priority()
+    std::vector<RulerText> ruler_texts;
+    unsigned long label_observer{0};
 };

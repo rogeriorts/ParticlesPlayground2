@@ -1,6 +1,8 @@
 add_library(ppg_postprocessor_lib STATIC
   box_geometry.cpp
   box_geometry.h
+  ruler_geometry.cpp
+  ruler_geometry.h
   particles_playground_post_processor.cpp
   particles_playground_post_processor.h
 )

@@ -1,0 +1,160 @@
+#pragma once
+
+#include <QMainWindow>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <gui/configuration_document.h>
+#include <memory>
+#include <postprocessor/particles_playground_post_processor.h>
+
+class QAction;
+class QCloseEvent;
+class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
+class QLineEdit;
+class QMenu;
+class QPoint;
+class QRadioButton;
+class QSpinBox;
+class QStackedWidget;
+class QTreeWidget;
+class QTreeWidgetItem;
+class QVTKOpenGLNativeWidget;
+
+// The items of the project tree. Each top-level key of the configuration file is one top-level
+// item (Project for project_name, Regions for box_regions, Domain for domain); a list in the file
+// shows its entries as children (one Box item per box region).
+enum class TreeNode : std::uint8_t
+{
+    none,
+    project,
+    regions,
+    domain,
+    box,
+};
+
+// What is selected in the project tree. box_index is used only when node is TreeNode::box.
+struct TreeSelection
+{
+    TreeNode node{TreeNode::none};
+    std::size_t box_index{0};
+};
+
+// The ParticlesPlayground2 window, from left to right: the project tree, the Settings Editor
+// (the settings of the selected tree item) and the 3D view. The 3D view draws the domain box
+// (with its ruler) and the selected box region only. Kept thin on purpose: every edit goes
+// to ConfigurationDocument (which validates it), and then the widgets and the 3D view are
+// refreshed from the document.
+class MainWindow : public QMainWindow
+{
+    Q_OBJECT
+
+  public:
+    explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
+    Q_DISABLE_COPY_MOVE(MainWindow)
+
+    // Opens a configuration file. Shows a message box and returns false on error.
+    bool open_file(const QString &path);
+
+    // Saves the pictures of the window used in the user manual into `folder` (ui_project.png,
+    // ui_box_region.png, ui_domain.png, ui_add_box_region.png), selecting the tree items from
+    // the code. The window draws itself into the images: no mouse, keyboard or screen capture
+    // is used, so other windows can never end up in them. Returns false if a file cannot be
+    // written.
+    bool save_manual_screenshots(const QString &folder);
+
+  protected:
+    void closeEvent(QCloseEvent *event) override;
+
+  private:
+    // --- building the window ------------------------------------------------------
+    void build_menus();
+    QWidget *build_project_tree();
+    QWidget *build_settings_editor();
+    QWidget *build_project_page();
+    QWidget *build_domain_page();
+    QWidget *build_box_page();
+
+    // --- files ------------------------------------------------------------------
+    void new_file();
+    void open_with_dialog();
+    bool save();
+    bool save_as();
+    // Asks what to do with unsaved changes. Returns false if the user cancels.
+    bool confirm_discard_changes();
+
+    // --- showing the document -------------------------------------------------------
+    // Fills the tree, the Settings Editor and the 3D view from the document, and selects
+    // `selection` (for a box past the end: the last box, or Regions if there are no boxes).
+    void refresh(CameraUpdate camera, TreeSelection selection);
+    void refresh_settings_editor();
+    void refresh_box_page(std::size_t box_index);
+    void update_title();
+    void update_actions();
+    [[nodiscard]] TreeSelection current_selection() const;
+    [[nodiscard]] QTreeWidgetItem *tree_item(TreeSelection selection) const;
+
+    // --- reacting to the user ---------------------------------------------------------
+    void on_tree_selection_changed();
+    void on_tree_context_menu(const QPoint &position);
+    // The actions of the right-click menu of a tree item (none for Project and Domain).
+    void fill_tree_menu(QMenu &menu, TreeNode node) const;
+    void on_project_name_edited();
+    void on_domain_chosen(int combo_index);
+    void on_ruler_divisions_edited(int divisions);
+    void on_add_box();
+    void on_duplicate_box();
+    void on_delete_box();
+    void on_box_values_edited();
+    void on_box_mode_changed();
+
+    // Runs an edit of the document; the edit returns what to select afterwards. If the edit is
+    // refused, shows why and puts the widgets back to what the document holds.
+    void try_edit(const std::function<TreeSelection()> &edit);
+    void show_status(const QString &message);
+    void show_error(const QString &message);
+
+    ConfigurationDocument document;
+
+    QVTKOpenGLNativeWidget *view{nullptr};
+    std::unique_ptr<ParticlesPlaygroundPostProcessor> post_processor;
+
+    // project tree
+    QTreeWidget *tree{nullptr};
+    QTreeWidgetItem *project_item{nullptr};
+    QTreeWidgetItem *regions_item{nullptr};
+    QTreeWidgetItem *domain_item{nullptr};
+
+    // actions that depend on the selection
+    QAction *add_box_action{nullptr};
+    QAction *duplicate_box_action{nullptr};
+    QAction *delete_box_action{nullptr};
+
+    // Settings Editor: one page per kind of tree item
+    QLabel *settings_title{nullptr};
+    QStackedWidget *settings_pages{nullptr};
+    QWidget *empty_page{nullptr};
+    QWidget *project_page{nullptr};
+    QWidget *domain_page{nullptr};
+    QWidget *box_page{nullptr};
+
+    QLineEdit *project_name_edit{nullptr};
+    QComboBox *domain_combo{nullptr};
+    QSpinBox *ruler_divisions_spin{nullptr};
+
+    QLineEdit *box_name_edit{nullptr};
+    QRadioButton *center_mode_button{nullptr};
+    QRadioButton *limits_mode_button{nullptr};
+    QLabel *first_vector_label{nullptr};
+    QLabel *second_vector_label{nullptr};
+    std::array<QDoubleSpinBox *, 3> first_vector{};
+    std::array<QDoubleSpinBox *, 3> second_vector{};
+
+    // True while the widgets are being filled from the document: their change signals are
+    // ignored, so filling a widget is never mistaken for a user edit.
+    bool refreshing{false};
+};

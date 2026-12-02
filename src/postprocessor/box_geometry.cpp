@@ -1,6 +1,7 @@
 #include <postprocessor/box_geometry.h>
 
 #include <array>
+#include <stdexcept>
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkPoints.h>
@@ -74,8 +75,13 @@ vtkSmartPointer<vtkPoints> make_points(const std::vector<PlaygroundSmartBoxDefin
 }
 } // namespace
 
-BoxGeometry make_box_geometry(const std::vector<PlaygroundSmartBoxDefinition> &boxes)
+BoxGeometry make_box_geometry(const std::vector<PlaygroundSmartBoxDefinition> &boxes,
+                              const std::vector<std::size_t> &color_numbers)
 {
+    if (!color_numbers.empty() && color_numbers.size() != boxes.size())
+    {
+        throw std::invalid_argument("make_box_geometry: one color number per box is needed");
+    }
     const auto box_count = static_cast<vtkIdType>(boxes.size());
     const auto points = make_points(boxes);
 
@@ -95,7 +101,10 @@ BoxGeometry make_box_geometry(const std::vector<PlaygroundSmartBoxDefinition> &b
     for (vtkIdType box = 0; box < box_count; ++box)
     {
         const vtkIdType first_point = box * box_corners_per_box;
-        const auto &color = palette.at(static_cast<std::size_t>(box) % palette.size());
+        const auto box_number = static_cast<std::size_t>(box);
+        const std::size_t color_number =
+            color_numbers.empty() ? box_number : color_numbers.at(box_number);
+        const auto &color = palette.at(color_number % palette.size());
 
         for (const auto &face : face_corners)
         {

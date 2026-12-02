@@ -1,6 +1,9 @@
 {
     "project_name": "dam_break_3d",
-    "domain": "tank",
+    "domain": {
+        "box_region": "tank",
+        "ruler_divisions": 10
+    },
     "box_regions": [
         {
             "name": "tank",

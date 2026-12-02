@@ -1,12 +1,22 @@
 #include <postprocessor/particles_playground_post_processor.h>
 
 #include <postprocessor/box_geometry.h>
+#include <postprocessor/ruler_geometry.h>
 
+#include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vtkActor.h>
+#include <vtkBillboardTextActor3D.h>
 #include <vtkCamera.h>
+#include <vtkCommand.h>
+#include <vtkMath.h>
+#include <vtkTextProperty.h>
+#include <vtkTextRenderer.h>
 #include <vtkInteractorStyleTrackballCamera.h>
+#include <vtkMapper.h>
 #include <vtkPNGWriter.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
@@ -53,14 +63,49 @@ vtkSmartPointer<vtkActor> make_edge_actor(vtkPolyData *edges)
     property->LightingOff(); // flat black, no shading
     return actor;
 }
+
+// A text that always faces the camera and keeps its size on screen when zooming.
+vtkSmartPointer<vtkBillboardTextActor3D> make_text_actor(const RulerLabel &label, int font_size,
+                                                         bool bold)
+{
+    auto actor = vtkSmartPointer<vtkBillboardTextActor3D>::New();
+    actor->SetInput(label.text.c_str());
+    actor->SetPosition(label.position.at(0), label.position.at(1), label.position.at(2));
+    vtkTextProperty *text = actor->GetTextProperty();
+    text->SetFontSize(font_size);
+    text->SetColor(0.0, 0.0, 0.0);
+    text->SetBold(bold ? 1 : 0);
+    switch (label.anchor)
+    {
+    case LabelAnchor::below:
+        text->SetJustificationToCentered();
+        text->SetVerticalJustificationToTop();
+        break;
+    case LabelAnchor::left:
+        text->SetJustificationToRight();
+        text->SetVerticalJustificationToCentered();
+        break;
+    case LabelAnchor::centered:
+        text->SetJustificationToCentered();
+        text->SetVerticalJustificationToCentered();
+        break;
+    }
+    return actor;
+}
 } // namespace
 
 ParticlesPlaygroundPostProcessor::ParticlesPlaygroundPostProcessor()
-    : renderer(vtkSmartPointer<vtkRenderer>::New()),
-      render_window(vtkSmartPointer<vtkRenderWindow>::New())
+    : ParticlesPlaygroundPostProcessor(vtkSmartPointer<vtkRenderWindow>::New())
 {
     render_window->SetSize(default_window_width, default_window_height);
+}
 
+ParticlesPlaygroundPostProcessor::ParticlesPlaygroundPostProcessor(
+    vtkSmartPointer<vtkRenderWindow> window)
+    : renderer(vtkSmartPointer<vtkRenderer>::New()), render_window(std::move(window)),
+      label_observer(renderer->AddObserver(vtkCommand::StartEvent, this,
+                                           &ParticlesPlaygroundPostProcessor::place_ruler_labels))
+{
     // Correct drawing of the transparent faces: depth peeling needs alpha bit planes and no
     // multisampling. FXAA gives smooth edges without multisampling.
     render_window->SetAlphaBitPlanes(1);
@@ -72,32 +117,211 @@ ParticlesPlaygroundPostProcessor::ParticlesPlaygroundPostProcessor()
 
     renderer->SetBackground(background_gray, background_gray, background_gray);
     render_window->AddRenderer(renderer);
+
+    // Before every frame, choose which ruler labels can be shown without covering each other
 }
 
-ParticlesPlaygroundPostProcessor::~ParticlesPlaygroundPostProcessor() = default;
+ParticlesPlaygroundPostProcessor::~ParticlesPlaygroundPostProcessor()
+{
+    // The renderer may outlive this object (the window of the user interface holds it too)
+    renderer->RemoveObserver(label_observer);
+}
 
 void ParticlesPlaygroundPostProcessor::read_configuration_file(
     const std::filesystem::path &json_path)
 {
-    solver.read_configuration_file(json_path);
-    build_scene();
+    set_configuration(ParticlesPlaygroundConfiguration::read_file(json_path), CameraUpdate::reset);
 }
 
-void ParticlesPlaygroundPostProcessor::build_scene()
+void ParticlesPlaygroundPostProcessor::set_configuration(
+    const ParticlesPlaygroundConfiguration &configuration, CameraUpdate camera)
+{
+    solver.set_configuration(configuration);
+    ruler_divisions = configuration.get_domain_ruler_divisions();
+    build_scene(camera);
+}
+
+bool ParticlesPlaygroundPostProcessor::is_box_shown(std::size_t box_index) const
+{
+    if (box_visibility == BoxVisibility::all)
+    {
+        return true;
+    }
+    const bool is_domain =
+        solver.has_domain() &&
+        solver.get_box_regions().at(box_index).get_name() == solver.get_domain().get_name();
+    return is_domain || highlighted_box == box_index;
+}
+
+std::vector<std::size_t> ParticlesPlaygroundPostProcessor::get_shown_boxes() const
+{
+    std::vector<std::size_t> shown;
+    for (std::size_t index = 0; index < solver.get_box_regions().size(); ++index)
+    {
+        if (is_box_shown(index))
+        {
+            shown.push_back(index);
+        }
+    }
+    return shown;
+}
+
+void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
 {
     renderer->RemoveAllViewProps();
+    highlight_actor = nullptr;
+    ruler_texts.clear();
 
     const auto &boxes = solver.get_box_regions();
+    if (highlighted_box.has_value() && *highlighted_box >= boxes.size())
+    {
+        highlighted_box.reset();
+    }
     if (boxes.empty())
     {
         return;
     }
 
-    const BoxGeometry geometry = make_box_geometry(boxes);
-    renderer->AddActor(make_face_actor(geometry.faces));
-    renderer->AddActor(make_edge_actor(geometry.edges));
+    // Each box keeps the color of its position in box_regions, whichever boxes are drawn
+    const std::vector<std::size_t> shown = get_shown_boxes();
+    if (!shown.empty())
+    {
+        std::vector<PlaygroundSmartBoxDefinition> shown_boxes;
+        shown_boxes.reserve(shown.size());
+        for (const std::size_t index : shown)
+        {
+            shown_boxes.push_back(boxes.at(index));
+        }
+        const BoxGeometry geometry = make_box_geometry(shown_boxes, shown);
+        renderer->AddActor(make_face_actor(geometry.faces));
+        renderer->AddActor(make_edge_actor(geometry.edges));
+    }
+    if (solver.has_domain())
+    {
+        build_ruler();
+    }
+    build_highlight();
 
-    reset_camera();
+    if (camera == CameraUpdate::reset)
+    {
+        reset_camera();
+    }
+}
+
+void ParticlesPlaygroundPostProcessor::build_ruler()
+{
+    const RulerGeometry ruler = make_ruler_geometry(solver.get_domain(), ruler_divisions);
+
+    auto const mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+    mapper->SetInputData(ruler.ticks);
+    mapper->ScalarVisibilityOff();
+    mapper->StaticOn();
+    auto const ticks = vtkSmartPointer<vtkActor>::New();
+    ticks->SetMapper(mapper);
+    ticks->GetProperty()->SetColor(0.0, 0.0, 0.0);
+    ticks->GetProperty()->SetLineWidth(ruler_line_width);
+    ticks->GetProperty()->LightingOff();
+    renderer->AddActor(ticks);
+
+    // Most important first: the axis titles, then the labels at the ends of the axes, ...
+    for (const RulerLabel &title : ruler.axis_titles)
+    {
+        add_ruler_text(title, ruler_title_font_size, true);
+    }
+    for (const std::size_t index : ruler_label_priority(ruler_divisions))
+    {
+        add_ruler_text(ruler.tick_labels.at(index), ruler_label_font_size, false);
+    }
+}
+
+void ParticlesPlaygroundPostProcessor::add_ruler_text(const RulerLabel &label, int font_size,
+                                                      bool bold)
+{
+    RulerText text;
+    text.actor = make_text_actor(label, font_size, bold);
+    text.position = label.position;
+    text.anchor = label.anchor;
+
+    // Size of the text on the screen, in pixels
+    std::array<int, 4> box{}; // left, right, bottom, top
+    vtkTextRenderer *text_renderer = vtkTextRenderer::GetInstance();
+    if (text_renderer != nullptr &&
+        text_renderer->GetBoundingBox(text.actor->GetTextProperty(), label.text, box.data(),
+                                      render_window->GetDPI()))
+    {
+        text.width = box.at(1) - box.at(0);
+        text.height = box.at(3) - box.at(2);
+    }
+    renderer->AddViewProp(text.actor);
+    ruler_texts.push_back(std::move(text));
+}
+
+void ParticlesPlaygroundPostProcessor::place_ruler_labels()
+{
+    if (ruler_texts.empty())
+    {
+        return;
+    }
+    std::vector<ScreenRectangle> rectangles;
+    rectangles.reserve(ruler_texts.size());
+    for (const RulerText &text : ruler_texts)
+    {
+        renderer->SetWorldPoint(text.position.at(0), text.position.at(1), text.position.at(2), 1.0);
+        renderer->WorldToDisplay();
+        std::array<double, 3> display{};
+        renderer->GetDisplayPoint(display.data());
+        rectangles.push_back(
+            label_rectangle(display.at(0), display.at(1), text.width, text.height, text.anchor));
+    }
+    const std::vector<bool> kept = keep_labels_apart(rectangles, ruler_label_padding);
+    for (std::size_t i = 0; i < ruler_texts.size(); ++i)
+    {
+        ruler_texts.at(i).actor->SetVisibility(kept.at(i) ? 1 : 0);
+    }
+}
+
+void ParticlesPlaygroundPostProcessor::set_highlighted_box(std::optional<std::size_t> box_index)
+{
+    highlighted_box = box_index;
+    if (box_visibility == BoxVisibility::all)
+    {
+        build_highlight();
+    }
+    else
+    {
+        build_scene(CameraUpdate::keep); // the highlighted box is drawn only while highlighted
+    }
+}
+
+void ParticlesPlaygroundPostProcessor::set_box_visibility(BoxVisibility visibility)
+{
+    box_visibility = visibility;
+    build_scene(CameraUpdate::keep);
+}
+
+void ParticlesPlaygroundPostProcessor::build_highlight()
+{
+    if (highlight_actor != nullptr)
+    {
+        renderer->RemoveActor(highlight_actor);
+        highlight_actor = nullptr;
+    }
+
+    const auto &boxes = solver.get_box_regions();
+    if (!highlighted_box.has_value() || *highlighted_box >= boxes.size())
+    {
+        highlighted_box.reset();
+        return;
+    }
+
+    const BoxGeometry geometry = make_box_geometry({boxes.at(*highlighted_box)});
+    highlight_actor = make_edge_actor(geometry.edges);
+    vtkProperty *property = highlight_actor->GetProperty();
+    property->SetColor(highlight_color.at(0), highlight_color.at(1), highlight_color.at(2));
+    property->SetLineWidth(highlight_line_width);
+    // The highlight lies exactly on the black edges: draw it in front of them.
+    highlight_actor->GetMapper()->SetRelativeCoincidentTopologyLineOffsetParameters(0.0, -8.0);
+    renderer->AddActor(highlight_actor);
 }
 
 void ParticlesPlaygroundPostProcessor::reset_camera()
@@ -110,8 +334,37 @@ void ParticlesPlaygroundPostProcessor::reset_camera()
     camera->Elevation(initial_elevation_degrees);
     camera->OrthogonalizeViewUp();
 
-    // Moves the camera back along its view direction until all the actors are in view.
-    renderer->ResetCamera();
+    // Moves the camera back along its view direction until everything is in view: what is
+    // drawn (boxes, ruler) and also the boxes that are not drawn now.
+    std::array<double, 6> bounds{};
+    renderer->ComputeVisiblePropBounds(bounds.data());
+    bool has_bounds = vtkMath::AreBoundsInitialized(bounds.data()) != 0;
+    for (const PlaygroundSmartBoxDefinition &box : solver.get_box_regions())
+    {
+        const Real3 lower = box.get_box_lower_bounds();
+        const Real3 upper = box.get_box_upper_bounds();
+        const std::array<double, 6> box_bounds{
+            lower.x, upper.x, lower.y, upper.y, lower.z, upper.z,
+        };
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            const std::size_t low = 2 * axis;
+            const std::size_t high = low + 1;
+            bounds.at(low) =
+                has_bounds ? std::min(bounds.at(low), box_bounds.at(low)) : box_bounds.at(low);
+            bounds.at(high) =
+                has_bounds ? std::max(bounds.at(high), box_bounds.at(high)) : box_bounds.at(high);
+        }
+        has_bounds = true;
+    }
+    if (has_bounds)
+    {
+        renderer->ResetCamera(bounds.data());
+    }
+    else
+    {
+        renderer->ResetCamera();
+    }
 }
 
 void ParticlesPlaygroundPostProcessor::show()

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <data/playground_smart_box_definition.h>
 #include <vector>
 #include <vtkPolyData.h>
@@ -24,4 +25,9 @@ constexpr vtkIdType box_corners_per_box = 8;
 constexpr vtkIdType box_faces_per_box = 6;
 constexpr vtkIdType box_edges_per_box = 12;
 
-[[nodiscard]] BoxGeometry make_box_geometry(const std::vector<PlaygroundSmartBoxDefinition> &boxes);
+// Box number b gets color number color_numbers[b] of the palette. Without color_numbers, box b
+// gets color b. Passing the box's position in box_regions keeps each box's color the same when
+// only some of the boxes are drawn. Throws std::invalid_argument if color_numbers is given and
+// its size is not the number of boxes.
+[[nodiscard]] BoxGeometry make_box_geometry(const std::vector<PlaygroundSmartBoxDefinition> &boxes,
+                                            const std::vector<std::size_t> &color_numbers = {});

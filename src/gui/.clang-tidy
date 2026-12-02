@@ -1,0 +1,5 @@
+# Qt code: widgets are created with `new` and owned by their parent widget (Qt's object tree),
+# which is the normal Qt idiom, so the "owning memory" rule does not apply here.
+InheritParentConfig: true
+Checks: >
+  -cppcoreguidelines-owning-memory

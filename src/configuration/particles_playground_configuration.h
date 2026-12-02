@@ -1,0 +1,105 @@
+#pragma once
+
+#include <cstddef>
+#include <data/playground_smart_box_definition.h>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+// In-memory model of the configuration file (the json file written by the user).
+//
+// It is read from and written to disk here, and only here, so reading and writing always agree.
+// It can also be edited (this is what the user interface does) through methods that keep it
+// valid at all times:
+//   - every box has a non empty name and a defined geometry,
+//   - box names are unique,
+//   - the domain, if any, is the name of an existing box,
+//   - the ruler of the domain has from 1 to max_ruler_divisions divisions.
+// Methods that would break one of these rules throw std::runtime_error and change nothing.
+class ParticlesPlaygroundConfiguration
+{
+  public:
+    // Reads a configuration file. Throws std::runtime_error if the file cannot be opened or a
+    // rule above is broken (the message says where, e.g. "box_regions[1]: ..."), and
+    // nlohmann::json exceptions if it is malformed or a required key is missing.
+    [[nodiscard]] static ParticlesPlaygroundConfiguration
+    read_file(const std::filesystem::path &json_path);
+
+    // Writes the configuration file (keys in a fixed, readable order; each box in the form it
+    // was defined in). The file is first written next to the target and then moved over it,
+    // so an existing file is never left half written. Throws std::runtime_error on failure.
+    void write_file(const std::filesystem::path &json_path) const;
+
+    // --- project name ------------------------------------------------------
+    [[nodiscard]] const std::string &get_project_name() const
+    {
+        return project_name;
+    }
+    void set_project_name(std::string name)
+    {
+        project_name = std::move(name);
+    }
+
+    // --- box regions -------------------------------------------------------
+    [[nodiscard]] const std::vector<PlaygroundSmartBoxDefinition> &get_box_regions() const
+    {
+        return box_regions;
+    }
+    // Index of the box with this name, if there is one.
+    [[nodiscard]] std::optional<std::size_t> find_box_region(const std::string &name) const;
+
+    // Adds a box at the end of the list.
+    void add_box_region(PlaygroundSmartBoxDefinition box);
+    // Inserts a box so that it becomes box number `position` (0 to size). Throws
+    // std::out_of_range for a bad position.
+    void insert_box_region(std::size_t position, PlaygroundSmartBoxDefinition box);
+    // Replaces the box at `index`. If that box was the domain and the name changes, the domain
+    // follows the new name. Throws std::out_of_range for a bad index.
+    void replace_box_region(std::size_t index, PlaygroundSmartBoxDefinition box);
+    // Removes the box at `index`. If it was the domain, the configuration has no domain anymore.
+    // Throws std::out_of_range for a bad index.
+    void remove_box_region(std::size_t index);
+
+    // --- domain --------------------------------------------------------------
+    [[nodiscard]] bool has_domain() const
+    {
+        return !domain_name.empty();
+    }
+    // Name of the domain box ("" when there is no domain).
+    [[nodiscard]] const std::string &get_domain_name() const
+    {
+        return domain_name;
+    }
+    // Copy of the domain box; not defined (get_is_defined() == false) when there is no domain.
+    [[nodiscard]] PlaygroundSmartBoxDefinition get_domain_box() const;
+    // Makes the box with this name the domain. An empty name removes the domain.
+    void set_domain_name(std::string name);
+
+    // Number of divisions of the ruler drawn on the edges of the domain box (from 1 to
+    // max_ruler_divisions). Kept when the domain is removed; written only with a domain.
+    static constexpr int default_ruler_divisions = 10;
+    static constexpr int max_ruler_divisions = 100;
+    [[nodiscard]] int get_domain_ruler_divisions() const
+    {
+        return domain_ruler_divisions;
+    }
+    // Throws std::runtime_error if `divisions` is not from 1 to max_ruler_divisions.
+    void set_domain_ruler_divisions(int divisions);
+
+    // Every json key of the configuration file. A test checks that each one is documented in
+    // docs/user_manual.md, so add new keys here too.
+    [[nodiscard]] static std::vector<std::string> option_keys();
+
+  private:
+    // Checks a box before it enters the list. `replaced_index` is the box it replaces, if any,
+    // so that a box may keep its own name.
+    void check_new_box(const PlaygroundSmartBoxDefinition &box,
+                       std::optional<std::size_t> replaced_index) const;
+
+    std::string project_name;
+    std::vector<PlaygroundSmartBoxDefinition> box_regions;
+    std::string domain_name;
+    int domain_ruler_divisions{default_ruler_divisions};
+};

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <configuration/particles_playground_configuration.h>
 #include <data/playground_smart_box_definition.h>
 #include <filesystem>
 #include <string>
@@ -15,6 +16,10 @@ class ParticlesPlaygroundSolver
     // Throws std::runtime_error if the file cannot be opened or a box region is invalid, and
     // nlohmann::json exceptions if it is malformed or a required key is missing.
     void read_configuration_file(const std::filesystem::path &json_path);
+
+    // Takes the settings of a configuration that is already in memory (for example one being
+    // edited in the user interface).
+    void set_configuration(const ParticlesPlaygroundConfiguration &configuration);
 
     // Name of the project, read from the "project_name" key of the configuration file.
     [[nodiscard]] const std::string &get_project_name() const
@@ -41,10 +46,6 @@ class ParticlesPlaygroundSolver
     {
         return domain;
     }
-
-    // Every json key the solver understands. A test checks that each one is
-    // documented in docs/user_manual.md, so add new keys here too.
-    [[nodiscard]] static std::vector<std::string> option_keys();
 
   private:
     std::string project_name;

@@ -7,7 +7,11 @@
 // this include must be the last one
 #include <catch2/catch_test_macros.hpp>
 
-// PPG_EXAMPLES_DIR is set by tests/CMakeLists.txt
+// PPG_EXAMPLES_DIR is set by tests/CMakeLists.txt.
+//
+// examples/ holds starting points for users and developers, free to change. This is the only
+// test that reads it, and it only checks that every example still loads. Tests that need a
+// configuration file keep their own copy in tests/<test name>/.
 
 namespace fs = std::filesystem;
 
@@ -31,7 +35,7 @@ std::vector<fs::path> example_files()
 TEST_CASE("every example configuration file in examples/ can be read by the solver")
 {
     const std::vector<fs::path> files = example_files();
-    REQUIRE(files.size() >= 4);
+    REQUIRE(!files.empty());
 
     for (const fs::path &file : files)
     {
@@ -39,36 +43,5 @@ TEST_CASE("every example configuration file in examples/ can be read by the solv
         ParticlesPlaygroundSolver solver;
         CHECK_NOTHROW(solver.read_configuration_file(file));
         CHECK(!solver.get_project_name().empty());
-    }
-}
-
-TEST_CASE("the example files define the boxes they say they do")
-{
-    ParticlesPlaygroundSolver solver;
-
-    SECTION("minimal has no boxes")
-    {
-        solver.read_configuration_file(fs::path(PPG_EXAMPLES_DIR) / "01_minimal.json");
-        CHECK(solver.get_box_regions().empty());
-    }
-    SECTION("three boxes")
-    {
-        solver.read_configuration_file(fs::path(PPG_EXAMPLES_DIR) / "02_three_boxes.json");
-        REQUIRE(solver.get_box_regions().size() == 3);
-        CHECK(solver.get_box_regions().at(0).get_name() == "inlet");
-    }
-    SECTION("dam break")
-    {
-        solver.read_configuration_file(fs::path(PPG_EXAMPLES_DIR) / "03_dam_break_3d.json");
-        REQUIRE(solver.get_box_regions().size() == 3);
-        CHECK(solver.get_box_regions().at(0).get_name() == "tank");
-        REQUIRE(solver.has_domain());
-        CHECK(solver.get_domain().get_name() == "tank");
-    }
-    SECTION("both ways to define a box")
-    {
-        solver.read_configuration_file(fs::path(PPG_EXAMPLES_DIR) /
-                                       "04_both_ways_to_define_a_box.json");
-        CHECK(solver.get_box_regions().size() == 5);
     }
 }

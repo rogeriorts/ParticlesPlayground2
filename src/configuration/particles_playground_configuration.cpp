@@ -1,0 +1,347 @@
+#include <configuration/particles_playground_configuration.h>
+
+#include <algorithm>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <utility>
+
+namespace
+{
+using nlohmann::json;
+using nlohmann::ordered_json; // keeps the keys in the order they are written
+
+// Json keys. option_keys() returns all of them, so keep this list complete.
+constexpr const char *key_project_name = "project_name";
+constexpr const char *key_box_regions = "box_regions";
+constexpr const char *key_name = "name";
+constexpr const char *key_center = "center";
+constexpr const char *key_dimensions = "dimensions";
+constexpr const char *key_lower_limit = "lower_limit";
+constexpr const char *key_upper_limit = "upper_limit";
+constexpr const char *key_domain = "domain";
+constexpr const char *key_box_region = "box_region";
+constexpr const char *key_ruler_divisions = "ruler_divisions";
+
+std::string ruler_divisions_rule()
+{
+    return "domain: \"ruler_divisions\" must be a whole number from 1 to " +
+           std::to_string(ParticlesPlaygroundConfiguration::max_ruler_divisions);
+}
+
+// --- reading -----------------------------------------------------------------
+
+// A Real3 is written in json as {"x": 0.0, "y": 0.0, "z": 0.0}
+Real3 read_real3(const json &j)
+{
+    Real3 v;
+    v.x = j.at("x").get<Real>();
+    v.y = j.at("y").get<Real>();
+    v.z = j.at("z").get<Real>();
+    return v;
+}
+
+// The name of a box is required, must be text, and must not be empty.
+std::string read_box_name(const json &j)
+{
+    if (!j.contains(key_name))
+    {
+        throw std::runtime_error("the box has no \"name\"");
+    }
+    const json &name_json = j.at(key_name);
+    if (!name_json.is_string())
+    {
+        throw std::runtime_error("\"name\" must be text");
+    }
+    return name_json.get<std::string>(); // emptiness is checked by add_box_region
+}
+
+PlaygroundSmartBoxDefinition read_box(const json &j)
+{
+    PlaygroundSmartBoxDefinition box;
+    box.set_name(read_box_name(j));
+
+    const bool has_center_form = j.contains(key_center) || j.contains(key_dimensions);
+    const bool has_limits_form = j.contains(key_lower_limit) || j.contains(key_upper_limit);
+    if (has_center_form == has_limits_form)
+    {
+        throw std::runtime_error("define the box either with \"center\" and \"dimensions\" "
+                                 "or with \"lower_limit\" and \"upper_limit\"");
+    }
+
+    if (has_center_form)
+    {
+        box.set_center_and_dimensions(read_real3(j.at(key_center)),
+                                      read_real3(j.at(key_dimensions)));
+    }
+    else
+    {
+        box.set_box_bounds(read_real3(j.at(key_lower_limit)), read_real3(j.at(key_upper_limit)));
+    }
+    return box;
+}
+
+// --- writing -----------------------------------------------------------------
+
+ordered_json write_real3(const Real3 &v)
+{
+    ordered_json j;
+    j["x"] = v.x;
+    j["y"] = v.y;
+    j["z"] = v.z;
+    return j;
+}
+
+ordered_json write_box(const PlaygroundSmartBoxDefinition &box)
+{
+    ordered_json j;
+    j[key_name] = box.get_name();
+    if (box.get_definition_mode() == BoxDefinitionMode::center_and_dimensions)
+    {
+        j[key_center] = write_real3(box.get_box_center());
+        j[key_dimensions] = write_real3(box.get_box_dimensions());
+    }
+    else
+    {
+        j[key_lower_limit] = write_real3(box.get_box_lower_bounds());
+        j[key_upper_limit] = write_real3(box.get_box_upper_bounds());
+    }
+    return j;
+}
+} // namespace
+
+// --- reading and writing files -------------------------------------------------
+
+ParticlesPlaygroundConfiguration
+ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_path)
+{
+    std::ifstream file(json_path);
+    if (!file.is_open())
+    {
+        throw std::runtime_error("Could not open configuration file: " + json_path.string());
+    }
+    const json options = json::parse(file);
+
+    ParticlesPlaygroundConfiguration configuration;
+    configuration.set_project_name(options.at(key_project_name).get<std::string>());
+
+    if (options.contains(key_box_regions))
+    {
+        const json &boxes_json = options.at(key_box_regions);
+        for (std::size_t i = 0; i < boxes_json.size(); ++i)
+        {
+            try
+            {
+                configuration.add_box_region(read_box(boxes_json[i]));
+            }
+            catch (const std::runtime_error &e)
+            {
+                throw std::runtime_error("box_regions[" + std::to_string(i) + "]: " + e.what());
+            }
+        }
+    }
+
+    if (options.contains(key_domain))
+    {
+        const json &domain_json = options.at(key_domain);
+        if (!domain_json.is_object())
+        {
+            throw std::runtime_error("domain: must be written as { \"box_region\": \"<box name>\", "
+                                     "\"ruler_divisions\": 10 }");
+        }
+        if (!domain_json.contains(key_box_region))
+        {
+            throw std::runtime_error("domain: \"box_region\" is missing");
+        }
+        const json &box_region_json = domain_json.at(key_box_region);
+        if (!box_region_json.is_string())
+        {
+            throw std::runtime_error(
+                "domain: \"box_region\" must be the name of a box in box_regions (text)");
+        }
+        configuration.set_domain_name(box_region_json.get<std::string>());
+
+        if (domain_json.contains(key_ruler_divisions))
+        {
+            const json &divisions_json = domain_json.at(key_ruler_divisions);
+            if (!divisions_json.is_number_integer())
+            {
+                throw std::runtime_error(ruler_divisions_rule());
+            }
+            const auto divisions = divisions_json.get<long long>();
+            if (divisions < 1 || divisions > max_ruler_divisions)
+            {
+                throw std::runtime_error(ruler_divisions_rule());
+            }
+            configuration.set_domain_ruler_divisions(static_cast<int>(divisions));
+        }
+    }
+    return configuration;
+}
+
+void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &json_path) const
+{
+    ordered_json j;
+    j[key_project_name] = project_name;
+    if (has_domain())
+    {
+        ordered_json domain;
+        domain[key_box_region] = domain_name;
+        domain[key_ruler_divisions] = domain_ruler_divisions;
+        j[key_domain] = std::move(domain);
+    }
+    if (!box_regions.empty())
+    {
+        ordered_json boxes = ordered_json::array();
+        for (const PlaygroundSmartBoxDefinition &box : box_regions)
+        {
+            boxes.push_back(write_box(box));
+        }
+        j[key_box_regions] = std::move(boxes);
+    }
+
+    // Write a temporary file next to the target, then move it over the target.
+    std::filesystem::path temporary_path = json_path;
+    temporary_path += ".tmp";
+    {
+        std::ofstream file(temporary_path);
+        if (!file.is_open())
+        {
+            throw std::runtime_error("Could not write configuration file: " + json_path.string());
+        }
+        file << j.dump(4) << '\n';
+        if (!file.good())
+        {
+            file.close();
+            std::filesystem::remove(temporary_path);
+            throw std::runtime_error("Could not write configuration file: " + json_path.string());
+        }
+    }
+    std::error_code error;
+    std::filesystem::rename(temporary_path, json_path, error);
+    if (error)
+    {
+        std::filesystem::remove(temporary_path, error);
+        throw std::runtime_error("Could not write configuration file: " + json_path.string());
+    }
+}
+
+// --- editing -------------------------------------------------------------------
+
+std::optional<std::size_t>
+ParticlesPlaygroundConfiguration::find_box_region(const std::string &name) const
+{
+    const auto found = std::find_if(box_regions.begin(), box_regions.end(),
+                                    [&name](const PlaygroundSmartBoxDefinition &box)
+                                    { return box.get_name() == name; });
+    if (found == box_regions.end())
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::distance(box_regions.begin(), found));
+}
+
+void ParticlesPlaygroundConfiguration::check_new_box(
+    const PlaygroundSmartBoxDefinition &box, std::optional<std::size_t> replaced_index) const
+{
+    if (box.get_name().empty())
+    {
+        throw std::runtime_error("\"name\" must not be empty");
+    }
+    if (!box.get_is_defined())
+    {
+        throw std::runtime_error("the box \"" + box.get_name() +
+                                 "\" has no size: give it a center and dimensions, or lower "
+                                 "and upper limits");
+    }
+    const auto existing = find_box_region(box.get_name());
+    if (existing.has_value() && existing != replaced_index)
+    {
+        throw std::runtime_error("the name \"" + box.get_name() +
+                                 "\" is already used by box_regions[" +
+                                 std::to_string(existing.value()) + "]");
+    }
+}
+
+void ParticlesPlaygroundConfiguration::add_box_region(PlaygroundSmartBoxDefinition box)
+{
+    check_new_box(box, std::nullopt);
+    box_regions.push_back(std::move(box));
+}
+
+void ParticlesPlaygroundConfiguration::insert_box_region(std::size_t position,
+                                                         PlaygroundSmartBoxDefinition box)
+{
+    if (position > box_regions.size())
+    {
+        throw std::out_of_range("cannot insert a box at position " + std::to_string(position));
+    }
+    check_new_box(box, std::nullopt);
+    box_regions.insert(box_regions.begin() + static_cast<std::ptrdiff_t>(position), std::move(box));
+}
+
+void ParticlesPlaygroundConfiguration::replace_box_region(std::size_t index,
+                                                          PlaygroundSmartBoxDefinition box)
+{
+    const std::string &old_name = box_regions.at(index).get_name(); // throws for a bad index
+    check_new_box(box, index);
+
+    const bool was_domain = has_domain() && old_name == domain_name;
+    if (was_domain)
+    {
+        domain_name = box.get_name();
+    }
+    box_regions.at(index) = std::move(box);
+}
+
+void ParticlesPlaygroundConfiguration::remove_box_region(std::size_t index)
+{
+    if (index >= box_regions.size())
+    {
+        throw std::out_of_range("box_regions has no box number " + std::to_string(index));
+    }
+    const auto position = box_regions.begin() + static_cast<std::ptrdiff_t>(index);
+    if (has_domain() && position->get_name() == domain_name)
+    {
+        domain_name.clear();
+    }
+    box_regions.erase(position);
+}
+
+PlaygroundSmartBoxDefinition ParticlesPlaygroundConfiguration::get_domain_box() const
+{
+    const auto index = find_box_region(domain_name); // nothing found when there is no domain
+    if (!index.has_value())
+    {
+        return {};
+    }
+    return box_regions.at(*index);
+}
+
+void ParticlesPlaygroundConfiguration::set_domain_name(std::string name)
+{
+    if (!name.empty() && !find_box_region(name).has_value())
+    {
+        throw std::runtime_error("domain: there is no box named \"" + name + "\" in box_regions");
+    }
+    domain_name = std::move(name);
+}
+
+void ParticlesPlaygroundConfiguration::set_domain_ruler_divisions(int divisions)
+{
+    if (divisions < 1 || divisions > max_ruler_divisions)
+    {
+        throw std::runtime_error(ruler_divisions_rule());
+    }
+    domain_ruler_divisions = divisions;
+}
+
+std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
+{
+    return {
+        key_project_name, key_box_regions, key_name,   key_center,     key_dimensions,
+        key_lower_limit,  key_upper_limit, key_domain, key_box_region, key_ruler_divisions,
+    };
+}

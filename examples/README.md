@@ -22,6 +22,15 @@ Save a picture instead of opening a window:
 .\build\release\src\postprocessor\ppg_postprocessor.exe examples\02_three_boxes.json --screenshot three_boxes.png
 ```
 
+To edit an example in the window, open a copy so the example stays as it is:
+
+```powershell
+New-Item -ItemType Directory -Force tmp | Out-Null
+Copy-Item examples\03_dam_break_3d.json tmp\
+.\build\release\src\gui\ppg_gui.exe tmp\03_dam_break_3d.json
+```
+
 How to write your own file: see the [User Manual](../docs/user_manual.md).
-A test (`test_examples_are_valid`) loads every `.json` file in this folder, so
-the examples always stay valid.
+These files are starting points, free to change. A test
+(`test_examples_are_valid`) only checks that every `.json` file in this folder
+loads. Tests never use them as test data (theirs are in `tests/<test name>/`).

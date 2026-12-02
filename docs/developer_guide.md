@@ -50,17 +50,22 @@ ParticlesPlayground2/
 ├── CMakeLists.txt        top-level build
 ├── CMakePresets.json     debug / release presets
 ├── vcpkg.json            dependency list (versions pinned by the baseline)
-├── scripts/              setup.ps1 (environment), lint.ps1 (code quality), check_docs.ps1
+├── scripts/              setup.ps1 (environment), lint.ps1 (code quality), check_docs.ps1,
+│                         take_manual_screenshots.ps1 (pictures of the window for the manual)
 ├── .clang-tidy           static analysis rules (C++ Core Guidelines)
 ├── .clang-format         formatting rules
 ├── src/
 │   ├── gpu_check.cu      toolchain smoke test (runs a tiny kernel)
 │   ├── data/             basic types: Real / Real3, PlaygroundSmartBoxDefinition
+│   ├── configuration/    the configuration file in memory: read, edit, write (ppg_configuration)
 │   ├── solver/           the solver library (ppg_solver)
-│   └── postprocessor/    VTK 3D view: library (ppg_postprocessor_lib) and ppg_postprocessor.exe
-├── examples/             example configuration files (a test checks they all load)
-├── tests/                one .cpp per test, registered in tests/CMakeLists.txt
-└── docs/                 this guide and the user manual
+│   ├── postprocessor/    VTK 3D view: library (ppg_postprocessor_lib) and ppg_postprocessor.exe
+│   └── gui/              Qt window ppg_gui.exe (ppg_gui_core: UI logic without Qt)
+├── examples/             starting-point configuration files (a test checks they all load; never test data)
+├── tests/                one .cpp per test, registered in tests/CMakeLists.txt;
+│                         tests/<test name>/ holds the files that test reads
+├── tmp/                  scratch copies to open in the window (ignored by git)
+└── docs/                 this guide and the user manual (images/: screenshots of the window)
 ```
 
 ### Code quality: style and good practices
@@ -119,8 +124,8 @@ Dependencies are declared in `vcpkg.json` and found in `CMakeLists.txt` with
 3. Link it with `target_link_libraries` where it is used.
 4. Re-run `cmake --preset release`.
 
-Current dependencies: `nlohmann-json` (json), `catch2` (tests) and `vtk` (3D
-view, post processor only).
+Current dependencies: `nlohmann-json` (json), `catch2` (tests), `vtk` with its
+`qt` feature (3D) and `qtbase` (user interface).
 
 ## 4. How the solver works
 
@@ -134,10 +139,61 @@ At this stage it has one job: **read the configuration file**. It currently hold
 |---|---|---|
 | `project_name` (`std::string`) | `get_project_name()` | `"project_name"` (required) |
 | `box_regions` (`std::vector<PlaygroundSmartBoxDefinition>`) | `get_box_regions()` | `"box_regions"` (optional list) |
-| `domain` (`PlaygroundSmartBoxDefinition`) | `has_domain()`, `get_domain()` | `"domain"` (optional): the name of a box in `box_regions` |
+| `domain` (`PlaygroundSmartBoxDefinition`) | `has_domain()`, `get_domain()` | `"domain"` (optional): `"box_region"`, the name of a box in `box_regions` |
+
+The ruler divisions of the domain (`"domain"` > `"ruler_divisions"`) are only
+used to draw, so the solver does not hold them: they stay in
+`ParticlesPlaygroundConfiguration` and the post processor reads them from there.
 
 All attributes are private. Outside code reads them through `const` getters
-and changes them only through methods such as `read_configuration_file`.
+and changes them only through `read_configuration_file(path)` or
+`set_configuration(configuration)`.
+
+### The configuration model (`src/configuration/`)
+
+`ParticlesPlaygroundConfiguration` is the configuration file **in memory**. It
+is the only code that reads or writes the json file, so reading and writing can
+never disagree. The solver, the post processor and the user interface all go
+through it:
+
+```
+ configuration file (.json) ──read_file──▶ ParticlesPlaygroundConfiguration ──write_file──▶ .json
+                                                 │      ▲
+                                                 │      └── edits (user interface):
+                                                 │          set_project_name, add_box_region,
+                                                 │          replace_box_region, remove_box_region,
+                                                 │          set_domain_name,
+                                                 │          set_domain_ruler_divisions
+                                                 ▼
+                       ParticlesPlaygroundSolver::set_configuration / PostProcessor::set_configuration
+```
+
+**It is always valid.** Every editing method checks the rules and throws
+`std::runtime_error` *without changing anything* if a rule would break:
+
+- every box has a non-empty name and a size (a defined geometry);
+- box names are unique;
+- the domain is empty (no domain) or the name of an existing box;
+- the ruler of the domain has from 1 to `max_ruler_divisions` (100) divisions
+  (default `default_ruler_divisions`, 10). The value is kept when the domain is
+  removed, and written only when there is a domain.
+
+Editing keeps references consistent: renaming the domain box with
+`replace_box_region` moves the domain to the new name, and removing the domain
+box removes the domain. `read_file` builds the configuration *with these same
+methods*, so a file and an edit are checked by exactly the same code.
+
+**Writing.** `write_file` writes the keys in a fixed order (`project_name`,
+`domain`, `box_regions`; inside a box `name` first; inside the domain
+`box_region` then `ruler_divisions`, always written), indented by 4 spaces, using
+`nlohmann::ordered_json`. Each box is written in the form it was defined in:
+`PlaygroundSmartBoxDefinition::get_definition_mode()` remembers whether the last
+setter was `set_center_and_dimensions` or `set_box_bounds`. Numbers are written
+with full precision, so a file read and written again gives back exactly the
+same values (`test_configuration_edit_and_write` checks this for every file in
+`tests/test_configuration_edit_and_write/`).
+The file is written to `<name>.tmp` first and then moved over the target, so a
+failed save never leaves a half-written configuration file.
 
 ### Basic types (`src/data/`)
 
@@ -165,8 +221,13 @@ Names must be **unique**: other options refer to a box by its name, so
 `read_box_regions` rejects a repeated name and reports both indices
 (`box_regions[3]: the name "fluid" is already used by box_regions[1]`).
 
-**Referring to a box by name (the domain).** `"domain": "<box name>"` selects
-one of the box regions. `read_domain` looks the name up in the boxes that were
+**Referring to a box by name (the domain).** The domain is an object:
+`"domain": { "box_region": "<box name>", "ruler_divisions": 10 }`.
+`box_region` selects one of the box regions; `ruler_divisions` is optional.
+The old form `"domain": "<box name>"` is refused with a message that shows the
+new form. An option with settings of its own is written as an object like this,
+so new settings of the domain go inside it (and appear on its page of the
+Settings Editor). `read_domain` looks the name up in the boxes that were
 just read (so the order of the keys in the file does not matter) and stores a
 **copy** of the box in `domain`, name included. The box also stays in
 `box_regions`. A copy is used instead of an index or a pointer into
@@ -191,6 +252,7 @@ to a box.
         │
         ▼
  ParticlesPlaygroundSolver::read_configuration_file(path)
+   └─ ParticlesPlaygroundConfiguration::read_file(path)
         │   1. open the file         → throws std::runtime_error if it fails
         │   2. parse the json        → throws nlohmann::json::parse_error if malformed
         │   3. read each option      → throws nlohmann::json::out_of_range if a
@@ -203,9 +265,9 @@ to a box.
  solver attributes are filled (project_name, box_regions, domain)
 ```
 
-Steps 1 to 5 work on local variables. The solver's own attributes are assigned
-only at the very end, so if the file is invalid the solver **keeps the state it
-had before the call** (strong exception guarantee).
+Steps 1 to 5 build a new configuration object. The solver's own attributes are
+assigned only at the very end, so if the file is invalid the solver **keeps the
+state it had before the call** (strong exception guarantee).
 
 Example of use:
 
@@ -229,27 +291,41 @@ solver.read_configuration_file("my_project.json");
 
 ### Adding a new option (checklist)
 
-1. Add the **private** attribute and a `const` getter to `ParticlesPlaygroundSolver`.
-2. Add the json key as a constant in `particles_playground_solver.cpp` and to
-   `ParticlesPlaygroundSolver::option_keys()`.
-3. Read it in `read_configuration_file` (use `.at(key)` for required options,
-   `.value(key, default)` for optional ones).
-4. Write or extend a test (see section 5).
-5. Document it in the user manual, writing the key in code format
-   (for example `` `center` ``).
+1. Add the **private** attribute, a `const` getter and a validating setter to
+   `ParticlesPlaygroundConfiguration`.
+2. Add the json key as a constant in `particles_playground_configuration.cpp`
+   and to `ParticlesPlaygroundConfiguration::option_keys()`.
+3. Read it in `read_file` (use `.at(key)` for required options) **and write it
+   in `write_file`**. The round-trip test catches a key that is read but not
+   written.
+4. Copy it into the solver in `ParticlesPlaygroundSolver::set_configuration` if
+   the solver needs it.
+5. Write or extend a test (see section 5; its files go in `tests/<test name>/`),
+   and show the option in a starting-point file in `examples/`.
+6. Show it in the window, following the **project tree standard** (section
+   "The user interface" below): a new top-level key gets a top-level tree item;
+   its contents become children in the tree or settings in the Settings Editor.
+7. Document it in the user manual, writing the key in code format
+   (for example `` `center` ``). Explain both ways to set it: in the
+   configuration file (json) and in the window (with a screenshot from
+   `scripts\take_manual_screenshots.ps1`, see "Screenshots for the manual").
 
 ### The post processor (3D view with VTK)
 
 `ParticlesPlaygroundPostProcessor` (`src/postprocessor/`) reads a configuration
-file through a `ParticlesPlaygroundSolver` and builds a VTK scene from it.
+file (`ParticlesPlaygroundConfiguration::read_file`), hands it to a
+`ParticlesPlaygroundSolver` and builds a VTK scene from it.
 `ppg_postprocessor.exe <configuration.json> [--screenshot image.png]` is a thin
 `main` around it. The class has three steps, so each can be tested alone:
 
 ```
-read_configuration_file(path)   solver reads the file, then the scene is rebuilt
+read_configuration_file(path)   the file is read, then the scene is rebuilt
+set_configuration(config)       same, from a configuration in memory (user interface)
         │                       (on error the scene is left as it was)
         ▼
- scene: 2 actors (faces, edges) + camera reset to see everything
+ scene: 2 actors (faces, edges of the boxes that are shown)
+        + the ruler of the domain (1 actor for the ticks, 1 text actor per label)
+        + the highlight (1 actor) + camera reset to see everything
         │
         ├── show()               opens the window and runs the interaction loop
         └── save_screenshot(png) renders off screen and writes a png
@@ -273,9 +349,41 @@ correctly with *depth peeling*. It needs alpha bit planes and no multisampling
 on the render window (`SetAlphaBitPlanes(1)`, `SetMultiSamples(0)`), so
 smoothing comes from FXAA instead (`renderer->SetUseFXAA(true)`).
 
+**Which boxes are drawn.** `set_box_visibility(BoxVisibility)`:
+`all` (default, `ppg_postprocessor.exe`) or `domain_and_highlighted` (the
+window: the domain box always, and the highlighted box while it is
+highlighted). In the second mode `set_highlighted_box` rebuilds the scene
+(camera kept). `get_shown_boxes()` lists what is drawn. Each box keeps the
+palette color of its position in `box_regions` (`make_box_geometry(boxes,
+color_numbers)`), so a box has the same color in both modes.
+
+**The ruler of the domain** (`ruler_geometry.h`). `make_ruler_geometry(box,
+divisions)` builds, without any window: the tick lines (one `vtkPolyData`,
+`3 * (divisions + 1)` lines) along the three edges through the lower corner,
+pointing away from the box (x ticks down, y ticks to -x, z ticks down and to
+-x, so the three labels at the corner never sit on each other); one
+`RulerLabel` (position, text, `LabelAnchor`) per tick; and the axis titles. The
+last tick is exactly the upper limit, and `ruler_label_text` prints up to 6
+significant digits with rounding noise removed (`0.8000000000000002` gives
+`0.8`). The post processor turns each label into a `vtkBillboardTextActor3D`
+(always faces the camera, constant size on screen); this needs the VTK module
+`RenderingFreeType`.
+
+**Keeping the labels readable.** Labels can cover each other when an edge is
+seen almost end on or there are many divisions. The post processor measures
+each text once (`vtkTextRenderer::GetBoundingBox`) and, on every frame (an
+observer on the renderer's `StartEvent`), projects the labels to the screen and
+keeps only the ones at least `ruler_label_padding` pixels from a label kept
+before (`keep_labels_apart`), in the order of `ruler_label_priority`: axis
+titles, then the two ends of each axis, then the ticks in between. The ticks
+are always drawn. The observer is removed in the destructor, because the
+renderer can outlive the post processor (the Qt widget holds it too).
+
 **Camera.** `reset_camera()` sets an oblique viewing direction (azimuth 35°,
-elevation 25°, view-up `+y`) and then calls `renderer->ResetCamera()`, which
-moves the camera back along that direction until the bounds of all actors fit.
+elevation 25°, view-up `+y`) and then calls `renderer->ResetCamera(bounds)`,
+which moves the camera back along that direction until the bounds fit. The
+bounds are those of everything drawn **plus all the box regions, also the ones
+not drawn**, so selecting a box later in the window never needs a camera move.
 VTK takes the window aspect ratio into account, so it also works for narrow
 windows. If you change what is drawn, keep the camera reset after adding actors.
 
@@ -289,12 +397,133 @@ windows. If you change what is drawn, keep the camera reset after adding actors.
   created.
 - Only the post processor links VTK. The solver does not depend on it.
 
-**Tests** (`tests/test_post_processor_boxes.cpp`) cover the geometry point by
+**Tests.** `tests/test_post_processor_domain_ruler.cpp` covers the ruler
+geometry (tick positions, labels, anchors, the exact upper limit, invalid
+input), the screen rectangles and `keep_labels_apart`, the label priority, the
+ruler in the scene (one text per label, none without a domain), the box
+visibility modes and stable colors, the camera framing hidden boxes, and an
+off-screen render with 100 divisions where labels are thinned out.
+`tests/test_post_processor_boxes.cpp` covers the geometry point by
 point, the actor properties (opacity, color, line width), that every corner of
 every box is inside the camera frustum (wide and narrow windows, boxes far
 apart), the empty and invalid file cases, and an off-screen render whose pixels
 are checked (black edges, colored faces, background). The last one needs an
 OpenGL context, so it does not run on a machine without a GPU or display.
+
+### The user interface (Qt, `src/gui/`)
+
+`ppg_gui.exe [configuration.json]` is a Qt 6 Widgets application. It has two
+layers, so that almost everything is tested without opening a window:
+
+| Layer | Qt? | What it does | Tested by |
+|---|---|---|---|
+| `ConfigurationDocument` (`ppg_gui_core`) | no | the configuration being edited, its file, the "unsaved changes" flag; new / open / save / save as; add, duplicate, remove and replace boxes with free names (`box`, `box 2`, `<name> copy`) | `test_configuration_document` |
+| `MainWindow` (`ppg_gui`) | yes | widgets only: shows the document and turns user actions into document edits | by hand |
+
+**Layout.** From left to right, in a `QSplitter`:
+
+```
+┌──────────────┬────────────────────────┬──────────────────────────┐
+│ Project tree │ Settings Editor        │ 3D view                  │
+│  Project     │  (the settings of the  │  (QVTKOpenGLNativeWidget │
+│  Regions     │   selected tree item)  │   + post processor)      │
+│    tank      │                        │                          │
+│    ...       │                        │                          │
+│  Domain      │                        │                          │
+└──────────────┴────────────────────────┴──────────────────────────┘
+```
+
+**The project tree standard.** The tree mirrors the configuration file:
+
+| In the configuration file | In the window |
+|---|---|
+| a **top-level key** | a **top-level tree item** (`project_name` → Project, `box_regions` → Regions, `domain` → Domain) |
+| a **list** inside it (each box of `box_regions`) | **children** of that tree item, added and removed with the right-click menu (and the Edit menu) |
+| a **value** (`project_name`, a box's `name`, `center`, ..., `domain`) | a **setting** in the Settings Editor, shown when its tree item is selected |
+
+An item that only holds a list (Regions) has no settings of its own: selecting
+it shows an empty Settings Editor. Regions is expanded by default. The tree
+items are a `TreeNode` (`none`, `project`, `regions`, `domain`, `box`) stored in
+each `QTreeWidgetItem` (`Qt::UserRole`, plus the box index); `current_selection()`
+reads it back as a `TreeSelection`. The Settings Editor is a `QStackedWidget`
+with one page per kind of item (empty, project, domain, box);
+`refresh_settings_editor()` picks and fills the page. When you add an option,
+follow the same standard: a new page (and maybe a new `TreeNode`), filled in
+`refresh_settings_editor()`.
+
+**Data flow.** Every user action calls `try_edit`, which runs one document edit
+and then `refresh()`. `refresh()` rebuilds the box items of the tree (the three
+top-level items stay, so Regions keeps its expanded state), fills the Settings
+Editor and the 3D view from the document, and selects the tree item the edit
+asked for (a `TreeSelection`). The window keeps **no copy**
+of the data, so it cannot get out of sync. If an edit throws (a rule of
+`ParticlesPlaygroundConfiguration` is broken), the document is unchanged,
+`refresh()` puts the widgets back, and the reason is shown in red in the status
+bar. While `refresh()` fills widgets, the `refreshing` flag makes the widgets'
+change signals do nothing, so filling a field is never taken for a user edit.
+
+**3D view.** The window hosts a `QVTKOpenGLNativeWidget` whose
+`vtkGenericOpenGLRenderWindow` is passed to the post processor
+(`ParticlesPlaygroundPostProcessor(window)`), so the scene code is the same as
+in `ppg_postprocessor.exe`. The window sets
+`BoxVisibility::domain_and_highlighted`: only the domain (with its ruler) and
+the selected box region are drawn. Edits rebuild the scene with
+`CameraUpdate::keep` (the view does not jump); opening a file uses
+`CameraUpdate::reset`. The selected box is drawn with `set_highlighted_box`
+(thick red edges, drawn in front of the black ones). The Domain page has the
+box region list and a `QSpinBox` for the ruler divisions (1 to 100, disabled
+when there is no domain). Depth peeling needs an alpha channel and no
+multisampling: `main.cpp` sets that in the default `QSurfaceFormat` *before*
+the `QApplication` is created. It also sets `QLocale::setDefault(QLocale::c())`,
+so numbers in the window always use a dot (as in the configuration file), not the
+decimal comma of the Windows regional settings.
+
+**Build notes.**
+- Qt comes from vcpkg (`qtbase` with `widgets`, `gui`, `opengl`), and VTK is built
+  with its `qt` feature (`GUISupportQt`). The first build of Qt is very long
+  and needs a lot of disk space (have 40 GB or more free). Two vcpkg options are
+  set in `VCPKG_INSTALL_OPTIONS` (`CMakePresets.json`):
+  - `--clean-after-build` deletes each package's temporary build folder as soon
+    as it is built, so the disk does not fill up;
+  - `--x-buildtrees-root=C:/vb` compiles in the short folder `C:\vb` instead of
+    `.vcpkg\buildtrees`. Qt's build creates files whose full path would
+    otherwise be longer than Windows' 260 character limit (the
+    `qtdeclarative` build fails with "moc: Cannot create ..."). The folder is
+    empty after a build and can be deleted at any time.
+- vcpkg copies the Qt DLLs next to the executable, but not Qt's plugins. A
+  post-build step in `src/gui/CMakeLists.txt` copies `platforms/` (needed to
+  open any window) and `styles/` next to `ppg_gui.exe`.
+- `ppg_gui` is a `WIN32` application, so it has no console. Errors are shown
+  in message boxes or the status bar, not printed.
+- `src/gui/.clang-tidy` turns off `cppcoreguidelines-owning-memory` for this
+  folder only: Qt widgets are created with `new` and owned by their parent
+  widget, which is the Qt idiom.
+- **To try the window, open a copy in `tmp\`** (ignored by git), never a file
+  in `examples\` or `tests\` directly, so saving cannot change them:
+
+  ```powershell
+  New-Item -ItemType Directory -Force tmp | Out-Null
+  Copy-Item examples\03_dam_break_3d.json tmp\
+  .\build\release\src\gui\ppg_gui.exe tmp\03_dam_break_3d.json
+  ```
+- Delete (delete a box region) only works while the project tree has the focus
+  (`Qt::WidgetShortcut`), so pressing Delete while typing in a field never
+  deletes a box.
+
+**Screenshots for the manual.** The pictures of the window in
+`docs/user_manual.md` live in `docs/images/` and are made by
+`scripts\take_manual_screenshots.ps1`. It copies `examples\03_dam_break_3d.json`
+to `tmp\` and runs `ppg_gui.exe --manual-screenshots docs\images
+tmp\03_dam_break_3d.json`: `MainWindow::save_manual_screenshots` selects the
+tree items from the code and the window **draws itself** into each picture
+(`QWidget::grab`; the right-click menu is drawn on top with `QMenu::grab`), then
+the program quits. The PNG files are written with VTK's `vtkPNGWriter`, because
+our Qt is built without its png feature. **Never take these pictures with
+simulated mouse clicks or a screen capture**: if another window is in front,
+the clicks go to that window and its content ends up in the pictures. **After you
+change the window, run it again** so the manual shows the window as it is. If
+you add a screenshot, add it to the script (not by hand), so all the pictures
+can always be made again.
 
 ### Keeping the docs in sync (automatic checks)
 
@@ -321,7 +550,8 @@ with the feature.
 
 - One file per test topic: `tests/test_<topic>.cpp`, for example
   `tests/test_read_configuration_file.cpp`, `tests/test_json_read_box_regions.cpp` and
-  `tests/test_json_read_domain.cpp`.
+  `tests/test_json_read_domain.cpp`; `tests/test_configuration_edit_and_write.cpp` covers
+  editing and writing.
 - Register the file in the `TESTS_LIST` of `tests/CMakeLists.txt`:
 
   ```cmake
@@ -333,6 +563,16 @@ with the feature.
 
   Each `TEST_CASE` then appears as its own entry in `ctest`.
 - No `main` is needed. Catch2 provides it through `Catch2::Catch2WithMain`.
+- **Files a test reads** (configuration files, ...) live in a folder with the
+  name of the test: `tests/<test name>/`, for example
+  `tests/test_configuration_document/dam_break_3d.json`. CMake gives each test
+  its folder as `PPG_TEST_DATA_DIR`. Most tests need no folder: they build the
+  json in code and write it to a temporary folder.
+- **Never use `examples/` as test data.** The examples are starting points for
+  users and developers and may change at any time. Only `test_examples_are_valid`
+  reads them, and it only checks that every example loads.
+- Files a test *writes* go to `std::filesystem::temp_directory_path()`, never
+  into the source tree.
 
 ### Shape of a test
 

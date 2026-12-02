@@ -1,9 +1,18 @@
 #pragma once
 
+#include <cstdint>
 #include <data/math_operations.h>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+// How a box was given: by center + dimensions, or by lower + upper limits. Both describe the
+// same box; the configuration file is written back in the form the user chose.
+enum class BoxDefinitionMode : std::uint8_t
+{
+    center_and_dimensions,
+    lower_and_upper_limits,
+};
 
 // Axis-aligned box region. Based on PlaygroundSmartBoxDefinition of the original
 // ParticlesPlayground: it can be defined by center + dimensions, or by lower + upper
@@ -38,6 +47,7 @@ class PlaygroundSmartBoxDefinition
         box_dimensions = dimensions;
         box_lower_bounds = center - dimensions * static_cast<Real>(0.5);
         box_upper_bounds = box_lower_bounds + dimensions;
+        definition_mode = BoxDefinitionMode::center_and_dimensions;
         is_defined = true;
     }
 
@@ -53,7 +63,14 @@ class PlaygroundSmartBoxDefinition
         box_upper_bounds = upper_bounds;
         box_center = static_cast<Real>(0.5) * (lower_bounds + upper_bounds);
         box_dimensions = dimensions;
+        definition_mode = BoxDefinitionMode::lower_and_upper_limits;
         is_defined = true;
+    }
+
+    // Which setter defined the box last (how it is written to the configuration file).
+    [[nodiscard]] BoxDefinitionMode get_definition_mode() const
+    {
+        return definition_mode;
     }
 
     [[nodiscard]] Real3 get_box_center() const
@@ -79,5 +96,6 @@ class PlaygroundSmartBoxDefinition
     Real3 box_dimensions{0, 0, 0};
     Real3 box_lower_bounds{0, 0, 0};
     Real3 box_upper_bounds{0, 0, 0};
+    BoxDefinitionMode definition_mode{BoxDefinitionMode::lower_and_upper_limits};
     bool is_defined{false};
 };

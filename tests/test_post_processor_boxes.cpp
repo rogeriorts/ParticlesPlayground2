@@ -4,12 +4,12 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <postprocessor/box_geometry.h>
 #include <postprocessor/particles_playground_post_processor.h>
 #include <string>
 #include <vector>
 #include <vtkActor.h>
-#include <vtkActorCollection.h>
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
 #include <vtkCellData.h>
@@ -19,9 +19,12 @@
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
+#include <vtkProp.h>
+#include <vtkPropCollection.h>
 #include <vtkProperty.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkRendererCollection.h>
 #include <vtkUnsignedCharArray.h>
 
 // this include must be the last one
@@ -102,14 +105,19 @@ int flat_axes(const std::array<double, 6> &bounds)
     return count;
 }
 
+// The vtkActor objects of the scene (faces, edges, ruler ticks, highlight), in the order they
+// were added. Text labels are not vtkActor, so they are left out.
 std::vector<vtkActor *> actors_of(vtkRenderer *renderer)
 {
     std::vector<vtkActor *> actors;
-    vtkActorCollection *collection = renderer->GetActors();
-    collection->InitTraversal();
-    while (vtkActor *actor = collection->GetNextActor())
+    vtkPropCollection *props = renderer->GetViewProps();
+    props->InitTraversal();
+    while (vtkProp *prop = props->GetNextProp())
     {
-        actors.push_back(actor);
+        if (auto *actor = vtkActor::SafeDownCast(prop))
+        {
+            actors.push_back(actor);
+        }
     }
     return actors;
 }
@@ -437,4 +445,129 @@ TEST_CASE("a rendered screenshot shows black edges, colored faces and the backgr
     CHECK(pixels->GetComponent(0, 0) == Approx(0.94 * 255).margin(3));
     CHECK(pixels->GetComponent(0, 1) == Approx(0.94 * 255).margin(3));
     CHECK(pixels->GetComponent(0, 2) == Approx(0.94 * 255).margin(3));
+}
+
+namespace
+{
+ParticlesPlaygroundConfiguration three_box_configuration()
+{
+    ParticlesPlaygroundConfiguration configuration;
+    configuration.set_project_name("highlight");
+    for (int i = 0; i < 3; ++i)
+    {
+        PlaygroundSmartBoxDefinition box;
+        box.set_name("box " + std::to_string(i));
+        const auto offset = static_cast<Real>(2 * i);
+        box.set_box_bounds({offset, 0, 0}, {offset + 1, 1, 1});
+        configuration.add_box_region(box);
+    }
+    return configuration;
+}
+
+vtkActor *highlight_actor_of(vtkRenderer *renderer)
+{
+    for (vtkActor *actor : actors_of(renderer))
+    {
+        if (actor->GetProperty()->GetLineWidth() ==
+            ParticlesPlaygroundPostProcessor::highlight_line_width)
+        {
+            return actor;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("one box can be highlighted with thick colored edges")
+{
+    ParticlesPlaygroundPostProcessor post_processor;
+    post_processor.set_configuration(three_box_configuration());
+    REQUIRE(actors_of(post_processor.get_renderer()).size() == 2);
+
+    post_processor.set_highlighted_box(1);
+    CHECK(actors_of(post_processor.get_renderer()).size() == 3);
+    vtkActor *highlight = highlight_actor_of(post_processor.get_renderer());
+    REQUIRE(highlight != nullptr);
+
+    std::array<double, 3> color{};
+    highlight->GetProperty()->GetColor(color.data());
+    CHECK(color == ParticlesPlaygroundPostProcessor::highlight_color);
+
+    // It covers box 1 only (x from 2 to 3)
+    std::array<double, 6> bounds{};
+    highlight->GetBounds(bounds.data());
+    CHECK(bounds == std::array<double, 6>{2, 3, 0, 1, 0, 1});
+
+    SECTION("clearing it removes the actor")
+    {
+        post_processor.set_highlighted_box(std::nullopt);
+        CHECK(actors_of(post_processor.get_renderer()).size() == 2);
+        CHECK(!post_processor.get_highlighted_box().has_value());
+    }
+    SECTION("an index that is not a box clears it")
+    {
+        post_processor.set_highlighted_box(3);
+        CHECK(actors_of(post_processor.get_renderer()).size() == 2);
+        CHECK(!post_processor.get_highlighted_box().has_value());
+    }
+    SECTION("it stays when the scene is rebuilt, and follows the edited box")
+    {
+        ParticlesPlaygroundConfiguration edited = three_box_configuration();
+        PlaygroundSmartBoxDefinition moved = edited.get_box_regions().at(1);
+        moved.set_box_bounds({2, 5, 0}, {3, 6, 1});
+        edited.replace_box_region(1, moved);
+
+        post_processor.set_configuration(edited, CameraUpdate::keep);
+        REQUIRE(post_processor.get_highlighted_box() == std::optional<std::size_t>{1});
+        highlight_actor_of(post_processor.get_renderer())->GetBounds(bounds.data());
+        CHECK(bounds == std::array<double, 6>{2, 3, 5, 6, 0, 1});
+    }
+    SECTION("it goes away when its box is removed")
+    {
+        ParticlesPlaygroundConfiguration edited = three_box_configuration();
+        edited.remove_box_region(2);
+        edited.remove_box_region(1);
+        post_processor.set_configuration(edited, CameraUpdate::keep);
+        CHECK(!post_processor.get_highlighted_box().has_value());
+        CHECK(actors_of(post_processor.get_renderer()).size() == 2);
+    }
+}
+
+TEST_CASE("editing keeps the camera where the user put it, opening a file resets it")
+{
+    ParticlesPlaygroundPostProcessor post_processor;
+    post_processor.set_configuration(three_box_configuration());
+
+    vtkCamera *camera = post_processor.get_renderer()->GetActiveCamera();
+    camera->Azimuth(70.0); // the user rotates the view
+    std::array<double, 3> user_position{};
+    camera->GetPosition(user_position.data());
+
+    ParticlesPlaygroundConfiguration edited = three_box_configuration();
+    edited.remove_box_region(0);
+
+    std::array<double, 3> position{};
+    SECTION("keep")
+    {
+        post_processor.set_configuration(edited, CameraUpdate::keep);
+        camera->GetPosition(position.data());
+        CHECK(position == user_position);
+    }
+    SECTION("reset")
+    {
+        post_processor.set_configuration(edited, CameraUpdate::reset);
+        camera->GetPosition(position.data());
+        CHECK(position != user_position);
+    }
+}
+
+TEST_CASE("the post processor can draw into a render window it does not own")
+{
+    auto const window = vtkSmartPointer<vtkRenderWindow>::New();
+    window->SetSize(300, 200);
+
+    ParticlesPlaygroundPostProcessor const post_processor(window);
+    CHECK(post_processor.get_render_window() == window.Get());
+    CHECK(post_processor.get_renderer()->GetRenderWindow() == window.Get());
+    CHECK(window->GetRenderers()->GetNumberOfItems() == 1);
 }
