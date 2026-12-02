@@ -232,16 +232,16 @@ failed save never leaves a half-written configuration file.
   and upper bounds consistent. Both setters throw `std::runtime_error` for
   non-positive sizes.
 - **`MaterialDefinition`** (`material_definition.h`) is a fluid or solid
-  material (`MaterialKind`, `is_solid` in the original): name, density (the
-  initial density), viscosity (fluid) or Young's modulus (solid), and optional
-  `ThermalProperties` (conductivity, specific heat, thermal expansion
-  coefficient, reference temperature: all or none, `std::optional` instead of
-  the original's -1). SI units. The setters check the ranges (> 0; expansion
-  >= 0) and throw without changing anything; setting the property of the other
-  kind is a `std::logic_error`. The configuration keeps two lists
-  (`get_materials(kind)`, written as `fluid_materials` and `solid_materials`),
-  `find_material(name)` searches both. The original's material interactions
-  (surface tension, contact angle per pair) are not ported yet.
+  material (`MaterialType`, `get_type()`; `is_solid` in the original): name,
+  density (the initial density) and, for a fluid, viscosity. SI units. The
+  setters check the ranges (> 0) and throw without changing anything; setting
+  the viscosity of a solid is a `std::logic_error`. The configuration keeps two
+  lists (`get_materials(type)`, written as `fluid_materials` and
+  `solid_materials`), `find_material(name)` searches both. Deliberately not
+  ported, to keep the materials simple: the Young's modulus and the thermal
+  properties (the keys `youngs_modulus` and `thermal_properties` of older files
+  are ignored when reading, like any unknown key). The original's material
+  interactions (surface tension, contact angle per pair) are not ported yet.
 - **`ParticleGroupDefinition`** (`particle_group_definition.h`) is a group of
   SPH particles: name, size (the initial spacing of the original's
   `add_sph_particle_group`), kernel factor (its smoothing factor;
@@ -610,13 +610,13 @@ the children of Materials (`TreeNode::fluid_material` / `solid_material`, the
 index in the list of the kind; `tree_item` adds the number of fluids for a
 solid). The material page uses `QLineEdit`s with a `QDoubleValidator` in
 scientific notation and the C locale (`make_number_field`), because the values
-span from 1e-5 to 1e11, which a spin box cannot show; there are no arrows, so a
+span many orders of magnitude (1e-3 Pa s to 1e4 kg/m3, and 1e-3 m for a particle
+size), which a spin box shows badly; there are no arrows, so a
 "(several)" field is just empty with a placeholder (`show_numbers`), and a
 value is applied on `editingFinished` only if the user typed (`isModified()`).
-Edits go through `set_materials_property(kind, materials, MaterialProperty,
-value)` and `set_materials_thermal(kind, materials, on)`
-(`default_thermal_properties`: water or steel at 293.15 K), all or nothing on a
-copy like the other multi-item edits.
+The viscosity row is hidden for a solid (`QFormLayout::setRowVisible`). Edits
+go through `set_materials_property(type, materials, MaterialProperty, value)`,
+all or nothing on a copy like the other multi-item edits.
 
 **Data flow.** Every user action calls `try_edit`, which runs one document edit
 and then `refresh()`. `refresh()` rebuilds the box items of the tree (the three

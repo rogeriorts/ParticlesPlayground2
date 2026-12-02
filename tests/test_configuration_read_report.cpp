@@ -57,8 +57,8 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.file == data("complete.json").string());
     CHECK(report.added_defaults.empty());
 
-    // project_name, box_regions with 3 boxes, materials (one fluid, one solid, each with
-    // thermal properties), sources with 2 sources, domain with its keys
+    // project_name, box_regions with 3 boxes, materials (one fluid, one solid), a particle group,
+    // sources with 2 sources, domain with its keys
     std::vector<std::string> keys;
     std::vector<int> depths;
     for (const ReportLine &line : report.keys)
@@ -77,20 +77,9 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "[0] water",
                                            "density",
                                            "viscosity",
-                                           "thermal_properties",
-                                           "conductivity",
-                                           "specific_heat",
-                                           "thermal_expansion_coefficient",
-                                           "reference_temperature",
                                            "solid_materials",
                                            "[0] steel",
                                            "density",
-                                           "youngs_modulus",
-                                           "thermal_properties",
-                                           "conductivity",
-                                           "specific_heat",
-                                           "thermal_expansion_coefficient",
-                                           "reference_temperature",
                                            "particle_groups",
                                            "[0] water particles",
                                            "size",
@@ -110,9 +99,8 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "box_region",
                                            "visualization_settings",
                                            "ruler_divisions"});
-    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 2, 3, 3, 3, 4, 4, 4, 4,
-                                     1, 2, 3, 3, 3, 4, 4, 4, 4, 0, 1, 2, 2, 2, 0,
-                                     1, 2, 3, 3, 3, 2, 3, 3, 3, 0, 1, 1, 2});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 2, 3, 3, 1, 2, 3, 0, 1, 2,
+                                     2, 2, 0, 1, 2, 3, 3, 3, 2, 3, 3, 3, 0, 1, 1, 2});
 
     // the top-level keys come in the fixed order, the order of the project tree
     std::vector<std::string> top_level;
@@ -135,18 +123,17 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(find_key(report, "volumetric_sources")->detail == "2 volumetric sources");
     CHECK(report.keys.at(8).detail == "1000 kg/m3");
     CHECK(report.keys.at(9).detail == "0.001 Pa s");
-    CHECK(report.keys.at(13).detail == "0.00021 1/K");
-    CHECK(report.keys.at(18).detail == "2e+11 Pa");
-    CHECK(report.keys.at(26).detail == "0.01 m");
-    CHECK(report.keys.at(27).detail == "1.3 (smoothing length 0.013 m)");
-    CHECK(report.keys.at(28).detail == "\"water\" (fluid)");
-    CHECK(report.keys.at(32).detail == "\"water particles\"");
-    CHECK(report.keys.at(33).detail == "\"water column\"");
-    CHECK(report.keys.at(34).detail == "center of the box region (0.2, 0.3, 0.2)");
-    CHECK(report.keys.at(36).detail == "\"water particles\"");
-    CHECK(report.keys.at(37).detail == "\"tank\"");
-    CHECK(report.keys.at(38).detail == "custom point (1.2, 0.4, 0.2)");
-    CHECK(report.keys.at(40).detail == "\"tank\""); // the box region of the domain
+    CHECK(report.keys.at(12).detail == "7850 kg/m3");
+    CHECK(report.keys.at(15).detail == "0.01 m");
+    CHECK(report.keys.at(16).detail == "1.3 (smoothing length 0.013 m)");
+    CHECK(report.keys.at(17).detail == "\"water\" (fluid)");
+    CHECK(report.keys.at(21).detail == "\"water particles\"");
+    CHECK(report.keys.at(22).detail == "\"water column\"");
+    CHECK(report.keys.at(23).detail == "center of the box region (0.2, 0.3, 0.2)");
+    CHECK(report.keys.at(25).detail == "\"water particles\"");
+    CHECK(report.keys.at(26).detail == "\"tank\"");
+    CHECK(report.keys.at(27).detail == "custom point (1.2, 0.4, 0.2)");
+    CHECK(report.keys.at(29).detail == "\"tank\""); // the box region of the domain
 }
 
 TEST_CASE("missing visualization settings are reported as added, with their default value")

@@ -424,54 +424,40 @@ The boxes are kept in the same order as in the file (the first one is box 0).
 | **Required** | no (default: no materials) |
 | **In the window** | project tree > **Materials** (one child per material) |
 
-The materials of the simulation, of two kinds: **fluid** materials and
+The materials of the simulation, of two types: **fluid** materials and
 **solid** materials. Materials itself has no settings: its materials are its
 children in the tree, the fluid ones first. All values are in **SI units**.
 
 Each material has (all simulation settings):
 
-| Key | Kind | Meaning |
+| Key | Type | Meaning |
 |---|---|---|
 | `name` | both | **required**. Text that identifies the material. It must not be empty and must be different from the names of **all** the other materials, fluid and solid |
 | `density` | both | **required**. The density at rest (the initial density), in kg/m³. Greater than 0 |
 | `viscosity` | fluid | **required** for a fluid, not allowed for a solid. The dynamic viscosity, in Pa·s (water: 0.001). Greater than 0 |
-| `youngs_modulus` | solid | **required** for a solid, not allowed for a fluid. Young's modulus, in Pa (steel: 2e11). Greater than 0 |
-| `thermal_properties` | both | optional. Give it only when the material takes part in **heat transfer**, with all four values below |
 
-`thermal_properties` holds:
-
-| Key | Meaning |
-|---|---|
-| `conductivity` | thermal conductivity, in W/(m·K). Greater than 0 (water: 0.6) |
-| `specific_heat` | specific heat, in J/(kg·K). Greater than 0 (water: 4186) |
-| `thermal_expansion_coefficient` | volumetric thermal expansion coefficient, in 1/K. 0 or more (0: the density does not change with the temperature) |
-| `reference_temperature` | the temperature at which the material has its `density`, in kelvin. Greater than 0 (20 °C is 293.15) |
+A solid material has only its name and its density.
 
 #### In the window
 
 **Add a material:** right-click **Materials** in the project tree and choose
 **Add fluid material** or **Add solid material** (also in the Edit menu). A new
 fluid is named `fluid` (then `fluid 2`, ...) with the values of water (1000
-kg/m³, 0.001 Pa·s); a new solid is named `solid` with 2500 kg/m³ and 1e9 Pa.
-In the tree each material shows its kind: "water (fluid)", "walls (solid)".
+kg/m³, 0.001 Pa·s); a new solid is named `solid` with 2500 kg/m³. In the tree
+each material shows its type: "water (fluid)", "walls (solid)".
 
 ![Right-click Materials to add a fluid or a solid material](images/ui_add_material.png)
 
 **Edit a material:** click it. The Settings Editor shows its **Name**,
-**Density**, and **Viscosity** (fluid) or **Young's modulus** (solid). Type a
-number and press Enter (or leave the field); numbers like `2e11` or `1.2e-5`
-are accepted. Tick **Thermal properties (heat transfer)** to give the material
-thermal properties: they start with the values of water (fluid) or steel
-(solid) at 293.15 K, and can then be changed. Untick it to remove them.
+**Density** and, for a fluid, **Viscosity**. Type a number and press Enter (or
+leave the field); numbers like `1e-3` are accepted.
 
 ![A fluid material selected](images/ui_fluid_material.png)
 
-Several materials **of the same kind** can be selected and edited together
+Several materials **of the same type** can be selected and edited together
 (section 3): a value typed in a field is set in all of them; a field whose
-values differ is empty and shows "(several)". When only some of them have
-thermal properties the check box is partly checked, and the thermal fields can
-be edited once all of them have thermal properties. A fluid and a solid
-selected together have no settings in common.
+values differ is empty and shows "(several)". A fluid and a solid selected
+together have no settings in common.
 
 **Delete a material:** right-click it and choose **Delete material**, or
 select it and press `Delete`. A material used by a particle group cannot be
@@ -482,20 +468,10 @@ deleted alone: delete the group with it, or give the group another material.
 ```json
 "materials": {
     "fluid_materials": [
-        {
-            "name": "water",
-            "density": 1000.0,
-            "viscosity": 0.001,
-            "thermal_properties": {
-                "conductivity": 0.6,
-                "specific_heat": 4186.0,
-                "thermal_expansion_coefficient": 0.00021,
-                "reference_temperature": 293.15
-            }
-        }
+        { "name": "water", "density": 1000.0, "viscosity": 0.001 }
     ],
     "solid_materials": [
-        { "name": "steel", "density": 7850.0, "youngs_modulus": 2.0e11 }
+        { "name": "steel", "density": 7850.0 }
     ]
 }
 ```
@@ -503,12 +479,13 @@ deleted alone: delete the group with it, or give the group another material.
 Either list can be left out. The window writes `materials` after
 `box_regions` (the fixed order of the top-level keys), the fluids first.
 
-> **From the original ParticlesPlayground:** the same properties as its
-> `add_fluid_material` / `add_solid_material` and `set_thermal_properties`.
-> Here every material also has a name, the thermal properties are all given or
-> not given at all (no -1 for "not given"), and a thermal expansion
-> coefficient of 0 is allowed. The interactions between two materials (surface
-> tension, contact angle) are not here yet.
+> **From the original ParticlesPlayground:** the density and the viscosity of
+> its `add_fluid_material` / `add_solid_material`. Here every material also has
+> a name. Not here (on purpose, to keep the materials simple): the Young's
+> modulus of a solid and the thermal properties. A configuration file that
+> still has `youngs_modulus` or `thermal_properties` in a material is read
+> without them, and they are not written back. The interactions between two
+> materials (surface tension, contact angle) are not here yet.
 
 ### `particle_groups`
 
@@ -771,10 +748,9 @@ the window (File > Open) show them when they read the file.
 | A coordinate is missing, e.g. no `"z"` | A json error saying the key was not found | Every 3D value needs `x`, `y` and `z`. |
 | `materials` is not written between braces, or `fluid_materials` / `solid_materials` is not a list | `materials: must be written as { "fluid_materials": [ ... ], "solid_materials": [ ... ] }` (or `"fluid_materials" must be a list`) | Follow the example of `materials` in section 4. |
 | A material has no `name`, an empty one, or the name of another material (fluid or solid) | `materials > fluid_materials[<n>]: the material has no "name"` (or `"name" must not be empty`, or `the name "<name>" is already used by solid_materials[<m>]`) | Give each material its own name. |
-| A property of a material is missing or is not a number | `materials > solid_materials[<n>]: "youngs_modulus" is missing` (or `must be a number`) | Add the value, without quotes. |
-| A property is 0 or negative (or a thermal expansion coefficient below 0) | `materials > fluid_materials[<n>]: "viscosity" must be greater than 0 (Pa s)` | Fix the value; the unit is in the message. |
-| A fluid has `youngs_modulus`, or a solid has `viscosity` | `a fluid material has no "youngs_modulus" (a solid has)` | Remove it, or move the material to the other list. |
-| `thermal_properties` misses one of its four values | `materials > fluid_materials[<n>]: "specific_heat" is missing` | Give all four, or remove `thermal_properties`. |
+| A property of a material is missing or is not a number | `materials > fluid_materials[<n>]: "viscosity" is missing` (or `must be a number`) | Add the value, without quotes. |
+| A property is 0 or negative | `materials > fluid_materials[<n>]: "viscosity" must be greater than 0 (Pa s)` | Fix the value; the unit is in the message. |
+| A solid has `viscosity` | `a solid material has no "viscosity" (a fluid has)` | Remove it, or move the material to the fluid list. |
 | `particle_groups` is not a list | `"particle_groups" must be a list: [ { ... }, { ... } ]` | Put the groups inside square brackets `[ ... ]`. |
 | A particle group has no `name`, an empty one, or the name of another group | `particle_groups[<n>]: the particle group has no "name"` (or `"name" must not be empty`, or `the name "<name>" is already used by particle_groups[<m>]`) | Give each group its own name. |
 | A particle group has no `size` or `kernel_factor`, or one that is not a number or not greater than 0 | `particle_groups[<n>]: "size" is missing` (or `must be a number`, or `must be greater than 0 (m)`) | Fix the value, without quotes. |

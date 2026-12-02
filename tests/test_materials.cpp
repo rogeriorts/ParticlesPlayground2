@@ -2,20 +2,17 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
-#include <stdexcept>
+#include <optional>
 #include <string>
 #include <utility>
-#include <optional>
 
 // this include must be the last one
-#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 // PPG_TEST_DATA_DIR (tests/test_materials/) is set by tests/CMakeLists.txt
 
 namespace fs = std::filesystem;
-using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
 using nlohmann::json;
 
@@ -41,18 +38,6 @@ ParticlesPlaygroundConfiguration read_changed(const std::string &test_name, Chan
     return ParticlesPlaygroundConfiguration::read_file(path);
 }
 
-// The thermal properties of a material, which the test expects it to have
-const ThermalProperties &thermal_of(const MaterialDefinition &material)
-{
-    const auto &thermal = material.get_thermal_properties();
-    if (!thermal.has_value())
-    {
-        throw std::runtime_error("the material " + material.get_name() +
-                                 " has no thermal properties");
-    }
-    return *thermal;
-}
-
 json &water(json &configuration)
 {
     return configuration["materials"]["fluid_materials"][0];
@@ -67,27 +52,23 @@ json &steel(json &configuration)
 TEST_CASE("fluid and solid materials are read with their properties")
 {
     const auto configuration = ParticlesPlaygroundConfiguration::read_file(data("materials.json"));
-    const auto &fluids = configuration.get_materials(MaterialKind::fluid);
-    const auto &solids = configuration.get_materials(MaterialKind::solid);
+    const auto &fluids = configuration.get_materials(MaterialType::fluid);
+    const auto &solids = configuration.get_materials(MaterialType::solid);
     REQUIRE(fluids.size() == 2);
     REQUIRE(solids.size() == 1);
 
     CHECK(fluids.at(0).get_name() == "water");
-    CHECK(fluids.at(0).get_kind() == MaterialKind::fluid);
+    CHECK(fluids.at(0).get_type() == MaterialType::fluid);
     CHECK(fluids.at(0).get_density() == 1000.0);
     CHECK(fluids.at(0).get_viscosity() == 0.001);
-    REQUIRE(fluids.at(0).get_thermal_properties().has_value());
-    CHECK(thermal_of(fluids.at(0)).specific_heat == 4186.0);
-    CHECK(thermal_of(fluids.at(0)).reference_temperature == 293.15);
-
-    CHECK(!fluids.at(1).get_thermal_properties().has_value()); // oil: no heat transfer
+    CHECK(fluids.at(1).get_viscosity() == 0.05);
 
     CHECK(solids.at(0).get_name() == "steel");
-    CHECK(solids.at(0).get_youngs_modulus() == 2.0e11);
-    CHECK(thermal_of(solids.at(0)).thermal_expansion_coefficient == 1.2e-5);
+    CHECK(solids.at(0).get_type() == MaterialType::solid);
+    CHECK(solids.at(0).get_density() == 7850.0);
 
     const auto found = configuration.find_material("steel");
-    CHECK(found == std::make_optional(std::make_pair(MaterialKind::solid, std::size_t{0})));
+    CHECK(found == std::make_optional(std::make_pair(MaterialType::solid, std::size_t{0})));
     CHECK(!configuration.find_material("nope").has_value());
 }
 
@@ -102,12 +83,9 @@ TEST_CASE("materials are written back exactly, the fluids then the solids")
     const auto &materials = written.at("materials");
     CHECK(materials.begin().key() == "fluid_materials");
     CHECK(materials.at("fluid_materials").at(0).at("viscosity") == 0.001);
-    CHECK(!materials.at("fluid_materials").at(1).contains("thermal_properties"));
-    CHECK(materials.at("solid_materials").at(0).at("youngs_modulus") == 2.0e11);
-    CHECK(!materials.at("solid_materials").at(0).contains("viscosity"));
-
-    const auto again = ParticlesPlaygroundConfiguration::read_file(path);
-    CHECK(thermal_of(again.get_materials(MaterialKind::fluid).at(0)).conductivity == 0.6);
+    const auto &solid = materials.at("solid_materials").at(0);
+    CHECK(solid.size() == 2); // name and density only
+    CHECK(solid.at("density") == 7850.0);
 }
 
 TEST_CASE("wrong materials are refused, and the message says where")
@@ -127,7 +105,7 @@ TEST_CASE("wrong materials are refused, and the message says where")
     }
     SECTION("a property missing, not a number, or out of range")
     {
-        CHECK_THROWS_WITH(read_changed("no_density", [](json &c) { water(c).erase("density"); }),
+        CHECK_THROWS_WITH(read_changed("no_density", [](json &c) { steel(c).erase("density"); }),
                           ContainsSubstring("\"density\" is missing"));
         CHECK_THROWS_WITH(read_changed("text_density", [](json &c) { water(c)["density"] = "a"; }),
                           ContainsSubstring("\"density\" must be a number"));
@@ -135,41 +113,14 @@ TEST_CASE("wrong materials are refused, and the message says where")
             read_changed("zero_viscosity", [](json &c) { water(c)["viscosity"] = 0; }),
             ContainsSubstring("\"viscosity\" must be greater than 0"));
         CHECK_THROWS_WITH(
-            read_changed("negative_modulus", [](json &c) { steel(c)["youngs_modulus"] = -1; }),
-            ContainsSubstring("\"youngs_modulus\" must be greater than 0"));
+            read_changed("no_viscosity", [](json &c) { water(c).erase("viscosity"); }),
+            ContainsSubstring("\"viscosity\" is missing"));
     }
-    SECTION("each kind has its own property")
+    SECTION("only a fluid has a viscosity")
     {
-        CHECK_THROWS_WITH(
-            read_changed("fluid_modulus", [](json &c) { water(c)["youngs_modulus"] = 1e9; }),
-            ContainsSubstring("a fluid material has no \"youngs_modulus\""));
         CHECK_THROWS_WITH(
             read_changed("solid_viscosity", [](json &c) { steel(c)["viscosity"] = 1; }),
             ContainsSubstring("a solid material has no \"viscosity\""));
-        CHECK_THROWS_WITH(
-            read_changed("no_modulus", [](json &c) { steel(c).erase("youngs_modulus"); }),
-            ContainsSubstring("\"youngs_modulus\" is missing"));
-    }
-    SECTION("thermal properties: all four, in their ranges")
-    {
-        CHECK_THROWS_WITH(read_changed("thermal_missing", [](json &c)
-                                       { water(c)["thermal_properties"].erase("specific_heat"); }),
-                          ContainsSubstring("\"specific_heat\" is missing"));
-        CHECK_THROWS_WITH(
-            read_changed("thermal_temperature", [](json &c)
-                         { water(c)["thermal_properties"]["reference_temperature"] = 0; }),
-            ContainsSubstring("\"reference_temperature\" must be greater than 0"));
-        CHECK_THROWS_WITH(
-            read_changed("thermal_not_object", [](json &c) { water(c)["thermal_properties"] = 1; }),
-            ContainsSubstring("\"thermal_properties\" must be written between braces"));
-    }
-    SECTION("an expansion coefficient of 0 is allowed (the original refused it)")
-    {
-        const auto configuration =
-            read_changed("zero_expansion", [](json &c)
-                         { water(c)["thermal_properties"]["thermal_expansion_coefficient"] = 0; });
-        CHECK(thermal_of(configuration.get_materials(MaterialKind::fluid).at(0))
-                  .thermal_expansion_coefficient == 0);
     }
     SECTION("materials and its lists written the wrong way")
     {
@@ -182,36 +133,58 @@ TEST_CASE("wrong materials are refused, and the message says where")
     }
 }
 
+TEST_CASE("the removed material properties of older files are ignored")
+{
+    // thermal_properties and youngs_modulus were material properties before; they are not read
+    // anymore, and a file that still has them is read without them
+    const auto configuration =
+        read_changed("old_properties",
+                     [](json &c)
+                     {
+                         water(c)["thermal_properties"] = {{"conductivity", 0.6}};
+                         steel(c)["youngs_modulus"] = 2.0e11;
+                     });
+    CHECK(configuration.get_materials(MaterialType::solid).at(0).get_density() == 7850.0);
+
+    const fs::path path = fs::temp_directory_path() / "ppg2_materials_old_written.json";
+    configuration.write_file(path);
+    std::ifstream in(path);
+    const json written = json::parse(in);
+    CHECK(!written.at("materials").at("fluid_materials").at(0).contains("thermal_properties"));
+    CHECK(!written.at("materials").at("solid_materials").at(0).contains("youngs_modulus"));
+}
+
 TEST_CASE("editing materials keeps them valid")
 {
     ParticlesPlaygroundConfiguration configuration =
         ParticlesPlaygroundConfiguration::read_file(data("materials.json"));
 
-    SECTION("a material of the other kind cannot replace one")
+    SECTION("a material of the other type cannot replace one")
     {
-        MaterialDefinition solid(MaterialKind::solid);
+        MaterialDefinition solid(MaterialType::solid);
         solid.set_name("rock");
-        CHECK_THROWS_AS(configuration.replace_material(MaterialKind::fluid, 0, solid),
+        CHECK_THROWS_AS(configuration.replace_material(MaterialType::fluid, 0, solid),
                         std::logic_error);
     }
-    SECTION("renaming to a name of the other kind is refused")
+    SECTION("renaming to a name of the other type is refused")
     {
-        MaterialDefinition oil = configuration.get_materials(MaterialKind::fluid).at(1);
+        MaterialDefinition oil = configuration.get_materials(MaterialType::fluid).at(1);
         oil.set_name("steel");
-        CHECK_THROWS(configuration.replace_material(MaterialKind::fluid, 1, oil));
-        CHECK(configuration.get_materials(MaterialKind::fluid).at(1).get_name() == "oil");
+        CHECK_THROWS(configuration.replace_material(MaterialType::fluid, 1, oil));
+        CHECK(configuration.get_materials(MaterialType::fluid).at(1).get_name() == "oil");
     }
     SECTION("a property out of range is refused by the material itself")
     {
-        MaterialDefinition water = configuration.get_materials(MaterialKind::fluid).at(0);
+        MaterialDefinition water = configuration.get_materials(MaterialType::fluid).at(0);
         CHECK_THROWS(water.set_density(0));
         CHECK(water.get_density() == 1000.0);
-        CHECK_THROWS_AS(water.set_youngs_modulus(1e9), std::logic_error); // a fluid
+        MaterialDefinition steel = configuration.get_materials(MaterialType::solid).at(0);
+        CHECK_THROWS_AS(steel.set_viscosity(0.001), std::logic_error); // a solid
     }
     SECTION("removing")
     {
-        configuration.remove_material(MaterialKind::fluid, 0);
-        CHECK(configuration.get_materials(MaterialKind::fluid).at(0).get_name() == "oil");
-        CHECK_THROWS_AS(configuration.remove_material(MaterialKind::solid, 3), std::out_of_range);
+        configuration.remove_material(MaterialType::fluid, 0);
+        CHECK(configuration.get_materials(MaterialType::fluid).at(0).get_name() == "oil");
+        CHECK_THROWS_AS(configuration.remove_material(MaterialType::solid, 3), std::out_of_range);
     }
 }

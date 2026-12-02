@@ -61,7 +61,7 @@ ParticlesPlaygroundConfiguration two_boxes()
     configuration.set_project_name("sources");
     configuration.add_box_region(limits_box("tank", {0, 0, 0}, {2, 1, 1}));
     configuration.add_box_region(limits_box("water column", {0, 0, 0}, {0.4, 0.4, 0.4}));
-    MaterialDefinition water(MaterialKind::fluid);
+    MaterialDefinition water(MaterialType::fluid);
     water.set_name("water");
     configuration.add_material(water);
     ParticleGroupDefinition particles;

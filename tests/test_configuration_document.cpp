@@ -23,18 +23,6 @@ fs::path scratch_folder(const std::string &test_name)
     return folder;
 }
 
-// The thermal properties of a material, which the test expects it to have
-const ThermalProperties &thermal_of(const MaterialDefinition &material)
-{
-    const auto &thermal = material.get_thermal_properties();
-    if (!thermal.has_value())
-    {
-        throw std::runtime_error("the material " + material.get_name() +
-                                 " has no thermal properties");
-    }
-    return *thermal;
-}
-
 fs::path dam_break_file()
 {
     return fs::path(PPG_TEST_DATA_DIR) / "dam_break_3d.json";
@@ -409,67 +397,56 @@ TEST_CASE("an arrow on a field that shows (several) moves each item from its own
 
 // --- materials ------------------------------------------------------------------------------
 
-TEST_CASE("new materials get a free name and default values of their kind")
+TEST_CASE("new materials get a free name and default values of their type")
 {
     ConfigurationDocument document;
-    CHECK(document.add_material(MaterialKind::fluid) == 0);
-    CHECK(document.add_material(MaterialKind::fluid) == 1);
-    CHECK(document.add_material(MaterialKind::solid) == 0);
-    const auto &fluids = document.get_configuration().get_materials(MaterialKind::fluid);
-    const auto &solids = document.get_configuration().get_materials(MaterialKind::solid);
+    CHECK(document.add_material(MaterialType::fluid) == 0);
+    CHECK(document.add_material(MaterialType::fluid) == 1);
+    CHECK(document.add_material(MaterialType::solid) == 0);
+    const auto &fluids = document.get_configuration().get_materials(MaterialType::fluid);
+    const auto &solids = document.get_configuration().get_materials(MaterialType::solid);
     CHECK(fluids.at(0).get_name() == "fluid");
     CHECK(fluids.at(1).get_name() == "fluid 2");
     CHECK(fluids.at(0).get_density() == 1000.0);
     CHECK(fluids.at(0).get_viscosity() == 0.001);
     CHECK(solids.at(0).get_name() == "solid");
-    CHECK(solids.at(0).get_youngs_modulus() == 1.0e9);
-    CHECK(!solids.at(0).get_thermal_properties().has_value());
+    CHECK(solids.at(0).get_density() == 2500.0);
     CHECK(document.is_modified());
 }
 
-TEST_CASE("several materials of one kind edited at once, all or nothing")
+TEST_CASE("several materials of one type edited at once, all or nothing")
 {
     ConfigurationDocument document;
-    document.add_material(MaterialKind::fluid);
-    document.add_material(MaterialKind::fluid);
-    const auto &fluids = document.get_configuration().get_materials(MaterialKind::fluid);
+    document.add_material(MaterialType::fluid);
+    document.add_material(MaterialType::fluid);
+    const auto &fluids = document.get_configuration().get_materials(MaterialType::fluid);
 
-    document.set_materials_property(MaterialKind::fluid, {0, 1}, MaterialProperty::density, 998.0);
+    document.set_materials_property(MaterialType::fluid, {0, 1}, MaterialProperty::density, 998.0);
     CHECK(fluids.at(0).get_density() == 998.0);
     CHECK(fluids.at(1).get_density() == 998.0);
 
-    // a thermal property needs the thermal properties on
-    CHECK_THROWS_WITH(document.set_materials_property(MaterialKind::fluid, {0, 1},
-                                                      MaterialProperty::conductivity, 0.5),
-                      Catch::Matchers::ContainsSubstring("turn them on first"));
-
-    document.set_materials_thermal(MaterialKind::fluid, {0, 1}, true);
-    REQUIRE(fluids.at(1).get_thermal_properties().has_value());
-    CHECK(thermal_of(fluids.at(1)).specific_heat == 4186.0); // water default
-    document.set_materials_property(MaterialKind::fluid, {0, 1}, MaterialProperty::conductivity,
-                                    0.5);
-    CHECK(thermal_of(fluids.at(0)).conductivity == 0.5);
+    // a solid has no viscosity
+    document.add_material(MaterialType::solid);
+    CHECK_THROWS_AS(
+        document.set_materials_property(MaterialType::solid, {0}, MaterialProperty::viscosity, 0.5),
+        std::logic_error);
 
     // out of range in all: nothing changes
-    CHECK_THROWS(document.set_materials_property(MaterialKind::fluid, {0, 1},
+    CHECK_THROWS(document.set_materials_property(MaterialType::fluid, {0, 1},
                                                  MaterialProperty::viscosity, -1.0));
     CHECK(fluids.at(1).get_viscosity() == 0.001);
-
-    document.set_materials_thermal(MaterialKind::fluid, {0}, false);
-    CHECK(!fluids.at(0).get_thermal_properties().has_value());
-    CHECK(fluids.at(1).get_thermal_properties().has_value());
 }
 
 TEST_CASE("materials are deleted with the other selected items")
 {
     ConfigurationDocument document;
-    document.add_material(MaterialKind::fluid);
-    document.add_material(MaterialKind::solid);
-    document.add_material(MaterialKind::solid);
+    document.add_material(MaterialType::fluid);
+    document.add_material(MaterialType::solid);
+    document.add_material(MaterialType::solid);
     document.remove_items({}, {}, {0}, {1});
-    CHECK(document.get_configuration().get_materials(MaterialKind::fluid).empty());
-    CHECK(document.get_configuration().get_materials(MaterialKind::solid).size() == 1);
-    CHECK(document.get_configuration().get_materials(MaterialKind::solid).at(0).get_name() ==
+    CHECK(document.get_configuration().get_materials(MaterialType::fluid).empty());
+    CHECK(document.get_configuration().get_materials(MaterialType::solid).size() == 1);
+    CHECK(document.get_configuration().get_materials(MaterialType::solid).at(0).get_name() ==
           "solid");
 }
 
@@ -481,8 +458,8 @@ TEST_CASE("a new particle group needs a material and gets default values")
     CHECK_THROWS_WITH(document.add_particle_group(),
                       Catch::Matchers::ContainsSubstring("needs a material"));
 
-    document.add_material(MaterialKind::solid);
-    document.add_material(MaterialKind::fluid);
+    document.add_material(MaterialType::solid);
+    document.add_material(MaterialType::fluid);
     CHECK(document.add_particle_group() == 0);
     CHECK(document.add_particle_group() == 1);
     const auto &groups = document.get_configuration().get_particle_groups();
@@ -496,8 +473,8 @@ TEST_CASE("a new particle group needs a material and gets default values")
 TEST_CASE("several particle groups edited at once, all or nothing")
 {
     ConfigurationDocument document;
-    document.add_material(MaterialKind::fluid);
-    document.add_material(MaterialKind::solid);
+    document.add_material(MaterialType::fluid);
+    document.add_material(MaterialType::solid);
     document.add_particle_group();
     document.add_particle_group();
     const auto &groups = document.get_configuration().get_particle_groups();
@@ -518,7 +495,7 @@ TEST_CASE("several particle groups edited at once, all or nothing")
     // a group and its material deleted together
     document.remove_items({}, {}, {}, {0}, {0, 1});
     CHECK(groups.empty());
-    CHECK(document.get_configuration().get_materials(MaterialKind::solid).empty());
+    CHECK(document.get_configuration().get_materials(MaterialType::solid).empty());
 }
 
 TEST_CASE("a new volumetric source needs a particle group, and several get one at once")

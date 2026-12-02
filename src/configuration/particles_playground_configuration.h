@@ -123,19 +123,19 @@ class ParticlesPlaygroundConfiguration
 
     // --- materials -------------------------------------------------------------------
     // The fluid materials or the solid materials, in the order of the file.
-    [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialKind kind) const;
-    // The kind and the index of the material with this name, if there is one.
-    [[nodiscard]] std::optional<std::pair<MaterialKind, std::size_t>>
+    [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialType type) const;
+    // The type and the index of the material with this name, if there is one.
+    [[nodiscard]] std::optional<std::pair<MaterialType, std::size_t>>
     find_material(const std::string &name) const;
-    // Adds a material at the end of the list of its kind.
+    // Adds a material at the end of the list of its type.
     void add_material(MaterialDefinition material);
-    // Replaces the material at `index` in the list of `kind`; the new one must be of that kind
+    // Replaces the material at `index` in the list of `type`; the new one must be of that type
     // (std::logic_error otherwise). If the name changes, the particle groups of the material
     // follow the new name. Throws std::out_of_range for a bad index.
-    void replace_material(MaterialKind kind, std::size_t index, MaterialDefinition material);
+    void replace_material(MaterialType type, std::size_t index, MaterialDefinition material);
     // Refused (std::runtime_error) while a particle group uses the material. Throws
     // std::out_of_range for a bad index.
-    void remove_material(MaterialKind kind, std::size_t index);
+    void remove_material(MaterialType type, std::size_t index);
 
     // --- particle groups -------------------------------------------------------------
     [[nodiscard]] const std::vector<ParticleGroupDefinition> &get_particle_groups() const
@@ -187,8 +187,8 @@ class ParticlesPlaygroundConfiguration
                        std::optional<std::size_t> replaced_index) const;
     // Checks a material before it enters a list. `replaced` is the material it replaces.
     void check_new_material(const MaterialDefinition &material,
-                            std::optional<std::pair<MaterialKind, std::size_t>> replaced) const;
-    [[nodiscard]] std::vector<MaterialDefinition> &materials_of(MaterialKind kind);
+                            std::optional<std::pair<MaterialType, std::size_t>> replaced) const;
+    [[nodiscard]] std::vector<MaterialDefinition> &materials_of(MaterialType type);
     // Checks a particle group before it enters the list, like check_new_box.
     void check_new_group(const ParticleGroupDefinition &group,
                          std::optional<std::size_t> replaced_index) const;

@@ -13,8 +13,8 @@
 
 class QAction;
 class QCloseEvent;
-class QCheckBox;
 class QComboBox;
+class QFormLayout;
 class MixedValueSpinBox;
 class QLabel;
 class QLineEdit;
@@ -132,7 +132,7 @@ class MainWindow : public QMainWindow
     // of being defined is shown. A field whose value differs between them shows "(several)".
     void refresh_box_page(const std::vector<std::size_t> &boxes, std::size_t lead);
     void refresh_source_page(const std::vector<std::size_t> &sources, std::size_t lead);
-    void refresh_material_page(MaterialKind kind, const std::vector<std::size_t> &materials,
+    void refresh_material_page(MaterialType type, const std::vector<std::size_t> &materials,
                                std::size_t lead);
     void refresh_group_page(const std::vector<std::size_t> &groups, std::size_t lead);
     // Shows the selection in the 3D view: the selected box regions, and the box region and the
@@ -163,17 +163,16 @@ class MainWindow : public QMainWindow
     // Deletes the selected box region or volumetric source
     void on_delete_selected();
     void on_add_source();
-    void on_add_material(MaterialKind kind);
+    void on_add_material(MaterialType type);
     void on_add_particle_group();
     void on_group_name_edited();
     void on_group_property_edited(ParticleGroupProperty property, QLineEdit *field);
     void on_group_material_chosen(int combo_index);
     void on_material_name_edited();
-    // A material property typed in its field (applied to every selected material of the kind)
+    // A material property typed in its field (applied to every selected material of the type)
     void on_material_property_edited(MaterialProperty property, QLineEdit *field);
-    void on_material_thermal_clicked(bool on);
-    // The kind and the selected materials of that kind, when materials are selected
-    [[nodiscard]] std::optional<MaterialKind> selected_material_kind() const;
+    // The type of the selected materials, when materials are selected
+    [[nodiscard]] std::optional<MaterialType> selected_material_type() const;
     void on_source_name_edited();
     void on_source_box_chosen(int combo_index);
     void on_source_group_chosen(int combo_index);
@@ -261,11 +260,8 @@ class MainWindow : public QMainWindow
 
     QLineEdit *material_name_edit{nullptr};
     QLineEdit *density_edit{nullptr};
-    QLabel *kind_property_label{nullptr}; // "Viscosity" (fluid) or "Young's modulus" (solid)
-    QLineEdit *kind_property_edit{nullptr};
-    QCheckBox *thermal_check{nullptr};
-    // conductivity, specific heat, thermal expansion coefficient, reference temperature
-    std::array<QLineEdit *, 4> thermal_edits{};
+    QFormLayout *material_form{nullptr};
+    QLineEdit *viscosity_edit{nullptr}; // a fluid only: its row is hidden for a solid
 
     QLineEdit *group_name_edit{nullptr};
     QLineEdit *group_size_edit{nullptr};

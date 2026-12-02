@@ -5,7 +5,7 @@
             { "name": "water", "density": 1000.0, "viscosity": 0.001 }
         ],
         "solid_materials": [
-            { "name": "steel", "density": 7850.0, "youngs_modulus": 2.0e11 }
+            { "name": "steel", "density": 7850.0 }
         ]
     },
     "particle_groups": [

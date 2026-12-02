@@ -123,18 +123,18 @@ TEST_CASE("editing the materials keeps the particle groups valid")
 
     SECTION("renaming a material: its groups follow the new name")
     {
-        MaterialDefinition water = configuration.get_materials(MaterialKind::fluid).at(0);
+        MaterialDefinition water = configuration.get_materials(MaterialType::fluid).at(0);
         water.set_name("sea water");
-        configuration.replace_material(MaterialKind::fluid, 0, water);
+        configuration.replace_material(MaterialType::fluid, 0, water);
         CHECK(configuration.get_particle_groups().at(0).get_material() == "sea water");
     }
     SECTION("a material used by a group cannot be deleted")
     {
-        CHECK_THROWS_WITH(configuration.remove_material(MaterialKind::solid, 0),
+        CHECK_THROWS_WITH(configuration.remove_material(MaterialType::solid, 0),
                           ContainsSubstring("is used by the particle group \"wall particles\""));
         configuration.remove_particle_group(1);
-        configuration.remove_material(MaterialKind::solid, 0); // not used anymore
-        CHECK(configuration.get_materials(MaterialKind::solid).empty());
+        configuration.remove_material(MaterialType::solid, 0); // not used anymore
+        CHECK(configuration.get_materials(MaterialType::solid).empty());
     }
     SECTION("a group cannot be given a material that does not exist")
     {

@@ -9,7 +9,6 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTextCursor>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleValidator>
 #include <gui/mixed_value_spin_box.h>
@@ -330,10 +329,10 @@ void MainWindow::build_menus()
     edit_menu->addSeparator();
     add_fluid_material_action = edit_menu->addAction(tr("Add &fluid material"));
     connect(add_fluid_material_action, &QAction::triggered, this,
-            [this] { on_add_material(MaterialKind::fluid); });
+            [this] { on_add_material(MaterialType::fluid); });
     add_solid_material_action = edit_menu->addAction(tr("Add s&olid material"));
     connect(add_solid_material_action, &QAction::triggered, this,
-            [this] { on_add_material(MaterialKind::solid); });
+            [this] { on_add_material(MaterialType::solid); });
 
     add_group_action = edit_menu->addAction(tr("Add &particle group"));
     connect(add_group_action, &QAction::triggered, this, &MainWindow::on_add_particle_group);
@@ -632,59 +631,21 @@ QWidget *MainWindow::build_material_page()
     density_edit = make_number_field(tr("density in the configuration file: the density at "
                                         "rest, in kg/m3"));
     form->addRow(tr("Density (kg/m³)"), density_edit);
-    kind_property_label = new QLabel();
-    kind_property_edit = make_number_field(QString());
-    form->addRow(kind_property_label, kind_property_edit);
+    viscosity_edit = make_number_field(tr("viscosity in the configuration file: the dynamic "
+                                          "viscosity of a fluid, in Pa s"));
+    form->addRow(tr("Viscosity (Pa·s)"), viscosity_edit);
 
-    thermal_check = new QCheckBox(tr("Thermal properties (heat transfer)"));
-    thermal_check->setToolTip(tr("thermal_properties in the configuration file"));
-    form->addRow(thermal_check);
-    const std::array<QString, 4> thermal_labels{
-        tr("Conductivity (W/(m·K))"),
-        tr("Specific heat (J/(kg·K))"),
-        tr("Thermal expansion (1/K)"),
-        tr("Reference temperature (K)"),
-    };
-    const std::array<QString, 4> thermal_keys{
-        QStringLiteral("conductivity"),
-        QStringLiteral("specific_heat"),
-        QStringLiteral("thermal_expansion_coefficient"),
-        QStringLiteral("reference_temperature"),
-    };
-    const std::array<MaterialProperty, 4> thermal_properties{
-        MaterialProperty::conductivity,
-        MaterialProperty::specific_heat,
-        MaterialProperty::thermal_expansion_coefficient,
-        MaterialProperty::reference_temperature,
-    };
-    for (std::size_t i = 0; i < thermal_edits.size(); ++i)
-    {
-        thermal_edits.at(i) = make_number_field(
-            tr("thermal_properties > %1 in the configuration file").arg(thermal_keys.at(i)));
-        form->addRow(thermal_labels.at(i), thermal_edits.at(i));
-        QLineEdit *field = thermal_edits.at(i);
-        const MaterialProperty property = thermal_properties.at(i);
-        connect(field, &QLineEdit::editingFinished, this,
-                [this, property, field] { on_material_property_edited(property, field); });
-    }
-    auto *help = new QLabel(tr("Values in SI units; numbers like 2e11 are accepted."));
+    auto *help = new QLabel(tr("Values in SI units; numbers like 1e-3 are accepted."));
     help->setWordWrap(true);
     form->addRow(help);
+    material_form = form;
 
     connect(material_name_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_material_name_edited);
     connect(density_edit, &QLineEdit::editingFinished, this,
             [this] { on_material_property_edited(MaterialProperty::density, density_edit); });
-    connect(kind_property_edit, &QLineEdit::editingFinished, this,
-            [this]
-            {
-                const auto kind = selected_material_kind();
-                on_material_property_edited(kind == MaterialKind::solid
-                                                ? MaterialProperty::youngs_modulus
-                                                : MaterialProperty::viscosity,
-                                            kind_property_edit);
-            });
-    connect(thermal_check, &QCheckBox::clicked, this, &MainWindow::on_material_thermal_clicked);
+    connect(viscosity_edit, &QLineEdit::editingFinished, this,
+            [this] { on_material_property_edited(MaterialProperty::viscosity, viscosity_edit); });
     return make_page(this, form, nullptr);
 }
 
@@ -914,8 +875,8 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
         selection = sources.empty() ? TreeSelection{TreeNode::sources}
                                     : TreeSelection{TreeNode::source, sources.size() - 1};
     }
-    const auto &fluids = configuration.get_materials(MaterialKind::fluid);
-    const auto &solids = configuration.get_materials(MaterialKind::solid);
+    const auto &fluids = configuration.get_materials(MaterialType::fluid);
+    const auto &solids = configuration.get_materials(MaterialType::solid);
     const auto &groups = configuration.get_particle_groups();
     if (selection.node == TreeNode::particle_group && selection.index >= groups.size())
     {
@@ -1050,15 +1011,15 @@ void MainWindow::refresh_settings_editor()
     case TreeNode::fluid_material:
     case TreeNode::solid_material:
     {
-        const MaterialKind kind =
-            selection.node == TreeNode::fluid_material ? MaterialKind::fluid : MaterialKind::solid;
+        const MaterialType type =
+            selection.node == TreeNode::fluid_material ? MaterialType::fluid : MaterialType::solid;
         QString title = items.size() > 1 ? tr("Fluid materials") : tr("Fluid material");
-        if (kind == MaterialKind::solid)
+        if (type == MaterialType::solid)
         {
             title = items.size() > 1 ? tr("Solid materials") : tr("Solid material");
         }
         settings_title->setText(title + count);
-        refresh_material_page(kind, selected_indices(selection.node), selection.index);
+        refresh_material_page(type, selected_indices(selection.node), selection.index);
         settings_pages->setCurrentWidget(material_page);
         break;
     }
@@ -1186,10 +1147,10 @@ void MainWindow::refresh_source_page(const std::vector<std::size_t> &sources, st
     }
 }
 
-void MainWindow::refresh_material_page(MaterialKind kind, const std::vector<std::size_t> &materials,
+void MainWindow::refresh_material_page(MaterialType type, const std::vector<std::size_t> &materials,
                                        std::size_t lead)
 {
-    const auto &all = document.get_configuration().get_materials(kind);
+    const auto &all = document.get_configuration().get_materials(type);
     const bool several = materials.size() > 1;
     material_name_edit->setText(several ? QString() : to_qstring(all.at(lead).get_name()));
     material_name_edit->setPlaceholderText(several ? tr("(each material keeps its name)")
@@ -1208,61 +1169,12 @@ void MainWindow::refresh_material_page(MaterialKind kind, const std::vector<std:
         return result;
     };
     show_numbers(density_edit, values([](const MaterialDefinition &m) { return m.get_density(); }));
-    if (kind == MaterialKind::fluid)
+    // A solid has no viscosity: its row is hidden
+    material_form->setRowVisible(viscosity_edit, type == MaterialType::fluid);
+    if (type == MaterialType::fluid)
     {
-        kind_property_label->setText(tr("Viscosity (Pa·s)"));
-        kind_property_edit->setToolTip(tr("viscosity in the configuration file: the dynamic "
-                                          "viscosity, in Pa s"));
-        show_numbers(kind_property_edit,
+        show_numbers(viscosity_edit,
                      values([](const MaterialDefinition &m) { return m.get_viscosity(); }));
-    }
-    else
-    {
-        kind_property_label->setText(tr("Young's modulus (Pa)"));
-        kind_property_edit->setToolTip(tr("youngs_modulus in the configuration file, in Pa"));
-        show_numbers(kind_property_edit,
-                     values([](const MaterialDefinition &m) { return m.get_youngs_modulus(); }));
-    }
-
-    // Thermal properties: checked, unchecked, or partly (some materials have them)
-    std::size_t with_thermal = 0;
-    for (const std::size_t index : materials)
-    {
-        with_thermal += all.at(index).get_thermal_properties().has_value() ? 1 : 0;
-    }
-    thermal_check->setTristate(with_thermal != 0 && with_thermal != materials.size());
-    Qt::CheckState state = Qt::PartiallyChecked;
-    if (with_thermal == 0)
-    {
-        state = Qt::Unchecked;
-    }
-    else if (with_thermal == materials.size())
-    {
-        state = Qt::Checked;
-    }
-    thermal_check->setCheckState(state);
-    const bool all_thermal = with_thermal == materials.size() && !materials.empty();
-    const std::array<std::function<Real(const ThermalProperties &)>, 4> thermal_values{
-        [](const ThermalProperties &t) { return t.conductivity; },
-        [](const ThermalProperties &t) { return t.specific_heat; },
-        [](const ThermalProperties &t) { return t.thermal_expansion_coefficient; },
-        [](const ThermalProperties &t) { return t.reference_temperature; },
-    };
-    for (std::size_t i = 0; i < thermal_edits.size(); ++i)
-    {
-        // The fields can be edited only when every selected material has thermal properties
-        thermal_edits.at(i)->setEnabled(all_thermal);
-        if (all_thermal)
-        {
-            show_numbers(thermal_edits.at(i),
-                         values([&thermal_values, i](const MaterialDefinition &m)
-                                { return thermal_values.at(i)(*m.get_thermal_properties()); }));
-        }
-        else
-        {
-            thermal_edits.at(i)->clear();
-            thermal_edits.at(i)->setPlaceholderText(QString());
-        }
     }
 }
 
@@ -1295,13 +1207,13 @@ void MainWindow::refresh_group_page(const std::vector<std::size_t> &groups, std:
 
     // The materials: the fluids, then the solids; the item data is the name
     group_material_combo->clear();
-    for (const MaterialKind kind : {MaterialKind::fluid, MaterialKind::solid})
+    for (const MaterialType type : {MaterialType::fluid, MaterialType::solid})
     {
-        for (const MaterialDefinition &material : configuration.get_materials(kind))
+        for (const MaterialDefinition &material : configuration.get_materials(type))
         {
             group_material_combo->addItem(
                 to_qstring(material.get_name()) +
-                    (kind == MaterialKind::fluid ? tr("  (fluid)") : tr("  (solid)")),
+                    (type == MaterialType::fluid ? tr("  (fluid)") : tr("  (solid)")),
                 to_qstring(material.get_name()));
         }
     }
@@ -1463,7 +1375,7 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
     case TreeNode::solid_material:
         // after the fluid materials
         return materials_item->child(static_cast<int>(
-            document.get_configuration().get_materials(MaterialKind::fluid).size() +
+            document.get_configuration().get_materials(MaterialType::fluid).size() +
             selection.index));
     case TreeNode::none:
         break;
@@ -1620,7 +1532,7 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
             save({TreeNode::particle_group, 0}, QStringLiteral("ui_particle_group.png"), false) &&
             saved;
     }
-    if (!configuration.get_materials(MaterialKind::fluid).empty())
+    if (!configuration.get_materials(MaterialType::fluid).empty())
     {
         saved =
             save({TreeNode::fluid_material, 0}, QStringLiteral("ui_fluid_material.png"), false) &&
@@ -1749,11 +1661,11 @@ void MainWindow::on_delete_selected()
         });
 }
 
-void MainWindow::on_add_material(MaterialKind kind)
+void MainWindow::on_add_material(MaterialType type)
 {
     const TreeNode node =
-        kind == MaterialKind::fluid ? TreeNode::fluid_material : TreeNode::solid_material;
-    try_edit([this, kind, node] { return TreeSelection{node, document.add_material(kind)}; });
+        type == MaterialType::fluid ? TreeNode::fluid_material : TreeNode::solid_material;
+    try_edit([this, type, node] { return TreeSelection{node, document.add_material(type)}; });
     materials_item->setExpanded(true); // show the new material
 }
 
@@ -1824,16 +1736,16 @@ void MainWindow::on_group_material_chosen(int combo_index)
         true);
 }
 
-std::optional<MaterialKind> MainWindow::selected_material_kind() const
+std::optional<MaterialType> MainWindow::selected_material_type() const
 {
     const TreeSelection selection = lead_selection();
     if (selection.node == TreeNode::fluid_material)
     {
-        return MaterialKind::fluid;
+        return MaterialType::fluid;
     }
     if (selection.node == TreeNode::solid_material)
     {
-        return MaterialKind::solid;
+        return MaterialType::solid;
     }
     return std::nullopt;
 }
@@ -1841,18 +1753,18 @@ std::optional<MaterialKind> MainWindow::selected_material_kind() const
 void MainWindow::on_material_name_edited()
 {
     const TreeSelection selection = lead_selection();
-    const auto kind = selected_material_kind();
-    if (refreshing || !kind.has_value() || !material_name_edit->isModified())
+    const auto type = selected_material_type();
+    if (refreshing || !type.has_value() || !material_name_edit->isModified())
     {
         return;
     }
     MaterialDefinition material =
-        document.get_configuration().get_materials(*kind).at(selection.index);
+        document.get_configuration().get_materials(*type).at(selection.index);
     material.set_name(material_name_edit->text().toStdString());
     try_edit(
-        [this, &selection, &material, kind]
+        [this, &selection, &material, type]
         {
-            document.replace_material(*kind, selection.index, material);
+            document.replace_material(*type, selection.index, material);
             return selection;
         });
 }
@@ -1860,8 +1772,8 @@ void MainWindow::on_material_name_edited()
 void MainWindow::on_material_property_edited(MaterialProperty property, QLineEdit *field)
 {
     const TreeSelection selection = lead_selection();
-    const auto kind = selected_material_kind();
-    if (refreshing || !kind.has_value() || !field->isModified())
+    const auto type = selected_material_type();
+    if (refreshing || !type.has_value() || !field->isModified())
     {
         return;
     }
@@ -1873,27 +1785,9 @@ void MainWindow::on_material_property_edited(MaterialProperty property, QLineEdi
     }
     const std::vector<std::size_t> materials = selected_indices(selection.node);
     try_edit(
-        [this, &selection, &materials, kind, property, value]
+        [this, &selection, &materials, type, property, value]
         {
-            document.set_materials_property(*kind, materials, property, static_cast<Real>(value));
-            return selection;
-        },
-        true);
-}
-
-void MainWindow::on_material_thermal_clicked(bool on)
-{
-    const TreeSelection selection = lead_selection();
-    const auto kind = selected_material_kind();
-    if (refreshing || !kind.has_value())
-    {
-        return;
-    }
-    const std::vector<std::size_t> materials = selected_indices(selection.node);
-    try_edit(
-        [this, &selection, &materials, kind, on]
-        {
-            document.set_materials_thermal(*kind, materials, on);
+            document.set_materials_property(*type, materials, property, static_cast<Real>(value));
             return selection;
         },
         true);

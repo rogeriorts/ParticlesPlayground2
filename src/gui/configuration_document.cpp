@@ -476,9 +476,9 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
                 edited.remove_box_region(index);
             }
             bool removed_material = false;
-            for (const auto &[kind, indices] : {
-                     std::make_pair(MaterialKind::fluid, fluid_materials),
-                     std::make_pair(MaterialKind::solid, solid_materials),
+            for (const auto &[type, indices] : {
+                     std::make_pair(MaterialType::fluid, fluid_materials),
+                     std::make_pair(MaterialType::solid, solid_materials),
                  })
             {
                 std::vector<std::size_t> sorted = indices;
@@ -486,7 +486,7 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
                 sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
                 for (const std::size_t index : sorted)
                 {
-                    edited.remove_material(kind, index);
+                    edited.remove_material(type, index);
                     removed_material = true;
                 }
             }
@@ -495,10 +495,10 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
         });
 }
 
-std::size_t ConfigurationDocument::add_material(MaterialKind kind)
+std::size_t ConfigurationDocument::add_material(MaterialType type)
 {
-    MaterialDefinition material(kind);
-    if (kind == MaterialKind::fluid)
+    MaterialDefinition material(type);
+    if (type == MaterialType::fluid)
     {
         material.set_name(free_material_name("fluid"));
         material.set_density(1000);
@@ -508,42 +508,27 @@ std::size_t ConfigurationDocument::add_material(MaterialKind kind)
     {
         material.set_name(free_material_name("solid"));
         material.set_density(2500);
-        material.set_youngs_modulus(1.0e9);
     }
     configuration.add_material(std::move(material));
     modified = true;
-    return configuration.get_materials(kind).size() - 1;
+    return configuration.get_materials(type).size() - 1;
 }
 
-void ConfigurationDocument::replace_material(MaterialKind kind, std::size_t index,
+void ConfigurationDocument::replace_material(MaterialType type, std::size_t index,
                                              MaterialDefinition material)
 {
-    const MaterialDefinition &current = configuration.get_materials(kind).at(index);
-    const auto same_thermal =
-        [](const std::optional<ThermalProperties> &a, const std::optional<ThermalProperties> &b)
-    {
-        if (a.has_value() != b.has_value())
-        {
-            return false;
-        }
-        return !a.has_value() ||
-               (a->conductivity == b->conductivity && a->specific_heat == b->specific_heat &&
-                a->thermal_expansion_coefficient == b->thermal_expansion_coefficient &&
-                a->reference_temperature == b->reference_temperature);
-    };
+    const MaterialDefinition &current = configuration.get_materials(type).at(index);
     if (material.get_name() == current.get_name() &&
         material.get_density() == current.get_density() &&
-        material.get_viscosity() == current.get_viscosity() &&
-        material.get_youngs_modulus() == current.get_youngs_modulus() &&
-        same_thermal(material.get_thermal_properties(), current.get_thermal_properties()))
+        material.get_viscosity() == current.get_viscosity())
     {
         return; // nothing changed
     }
-    configuration.replace_material(kind, index, std::move(material));
+    configuration.replace_material(type, index, std::move(material));
     modified = true;
 }
 
-void ConfigurationDocument::set_materials_property(MaterialKind kind,
+void ConfigurationDocument::set_materials_property(MaterialType type,
                                                    const std::vector<std::size_t> &materials,
                                                    MaterialProperty property, Real value)
 {
@@ -553,95 +538,27 @@ void ConfigurationDocument::set_materials_property(MaterialKind kind,
             bool changed = false;
             for (const std::size_t index : materials)
             {
-                MaterialDefinition material = edited.get_materials(kind).at(index);
-                std::optional<ThermalProperties> thermal = material.get_thermal_properties();
-                Real old_value = 0;
-                const auto thermal_value = [&thermal, &material]() -> ThermalProperties &
-                {
-                    if (!thermal.has_value())
-                    {
-                        throw std::runtime_error("the material \"" + material.get_name() +
-                                                 "\" has no thermal properties: turn them on "
-                                                 "first");
-                    }
-                    return *thermal;
-                };
-                switch (property)
-                {
-                case MaterialProperty::density:
-                    old_value = material.get_density();
-                    material.set_density(value);
-                    break;
-                case MaterialProperty::viscosity:
-                    old_value = material.get_viscosity();
-                    material.set_viscosity(value);
-                    break;
-                case MaterialProperty::youngs_modulus:
-                    old_value = material.get_youngs_modulus();
-                    material.set_youngs_modulus(value);
-                    break;
-                case MaterialProperty::conductivity:
-                    old_value = thermal_value().conductivity;
-                    thermal_value().conductivity = value;
-                    break;
-                case MaterialProperty::specific_heat:
-                    old_value = thermal_value().specific_heat;
-                    thermal_value().specific_heat = value;
-                    break;
-                case MaterialProperty::thermal_expansion_coefficient:
-                    old_value = thermal_value().thermal_expansion_coefficient;
-                    thermal_value().thermal_expansion_coefficient = value;
-                    break;
-                case MaterialProperty::reference_temperature:
-                    old_value = thermal_value().reference_temperature;
-                    thermal_value().reference_temperature = value;
-                    break;
-                }
+                MaterialDefinition material = edited.get_materials(type).at(index);
+                const Real old_value = property == MaterialProperty::density
+                                           ? material.get_density()
+                                           : material.get_viscosity();
                 if (old_value == value)
                 {
                     continue;
                 }
-                material.set_thermal_properties(thermal); // checks the thermal ranges
-                edited.replace_material(kind, index, std::move(material));
-                changed = true;
-            }
-            return changed;
-        });
-}
-
-void ConfigurationDocument::set_materials_thermal(MaterialKind kind,
-                                                  const std::vector<std::size_t> &materials,
-                                                  bool on)
-{
-    edit_copy(
-        [&](ParticlesPlaygroundConfiguration &edited)
-        {
-            bool changed = false;
-            for (const std::size_t index : materials)
-            {
-                MaterialDefinition material = edited.get_materials(kind).at(index);
-                if (material.get_thermal_properties().has_value() == on)
+                if (property == MaterialProperty::density)
                 {
-                    continue; // a material that has them keeps its values
+                    material.set_density(value);
                 }
-                material.set_thermal_properties(
-                    on ? std::optional<ThermalProperties>{default_thermal_properties(kind)}
-                       : std::nullopt);
-                edited.replace_material(kind, index, std::move(material));
+                else
+                {
+                    material.set_viscosity(value); // a solid: std::logic_error
+                }
+                edited.replace_material(type, index, std::move(material));
                 changed = true;
             }
             return changed;
         });
-}
-
-ThermalProperties ConfigurationDocument::default_thermal_properties(MaterialKind kind)
-{
-    constexpr Real room_temperature = 293.15; // K
-    if (kind == MaterialKind::fluid)
-    {
-        return {0.6, 4186, 2.1e-4, room_temperature}; // water
-    }
-    return {50, 490, 1.2e-5, room_temperature}; // steel
 }
 
 std::string ConfigurationDocument::free_material_name(const std::string &base) const
@@ -662,8 +579,8 @@ std::string ConfigurationDocument::free_material_name(const std::string &base) c
 
 std::size_t ConfigurationDocument::add_particle_group()
 {
-    const auto &fluids = configuration.get_materials(MaterialKind::fluid);
-    const auto &solids = configuration.get_materials(MaterialKind::solid);
+    const auto &fluids = configuration.get_materials(MaterialType::fluid);
+    const auto &solids = configuration.get_materials(MaterialType::solid);
     if (fluids.empty() && solids.empty())
     {
         throw std::runtime_error("a particle group needs a material: add one first "

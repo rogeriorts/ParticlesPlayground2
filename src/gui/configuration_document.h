@@ -21,12 +21,7 @@ enum class BoxVector : std::uint8_t
 enum class MaterialProperty : std::uint8_t
 {
     density,
-    viscosity,      // fluid
-    youngs_modulus, // solid
-    conductivity,
-    specific_heat,
-    thermal_expansion_coefficient,
-    reference_temperature,
+    viscosity, // fluid
 };
 
 // One number of a particle group, as shown in the window
@@ -166,21 +161,14 @@ class ConfigurationDocument
 
     // --- materials -------------------------------------------------------------------
     // Adds a material with a free name ("fluid", "fluid 2", ... or "solid", ...) and default
-    // values (fluid: water, 1000 kg/m3 and 0.001 Pa s; solid: 2500 kg/m3 and 1e9 Pa), without
-    // thermal properties; returns its index in the list of its kind.
-    std::size_t add_material(MaterialKind kind);
+    // values (fluid: water, 1000 kg/m3 and 0.001 Pa s; solid: 2500 kg/m3); returns its index in
+    // the list of its type.
+    std::size_t add_material(MaterialType type);
     // Does nothing if the material is the same as the current one.
-    void replace_material(MaterialKind kind, std::size_t index, MaterialDefinition material);
-    // Sets one property in each listed material of this kind (all or nothing). A thermal property
-    // needs the thermal properties of each material to be on.
-    void set_materials_property(MaterialKind kind, const std::vector<std::size_t> &materials,
+    void replace_material(MaterialType type, std::size_t index, MaterialDefinition material);
+    // Sets one property in each listed material of this type (all or nothing).
+    void set_materials_property(MaterialType type, const std::vector<std::size_t> &materials,
                                 MaterialProperty property, Real value);
-    // Turns the thermal properties of each material on (with default values: water for a fluid,
-    // steel for a solid, at 293.15 K) or off. A material that has them already keeps its values.
-    void set_materials_thermal(MaterialKind kind, const std::vector<std::size_t> &materials,
-                               bool on);
-    // The default thermal properties of a kind (used when they are turned on).
-    [[nodiscard]] static ThermalProperties default_thermal_properties(MaterialKind kind);
     // Same as free_box_name, for the names of the materials (fluid and solid).
     [[nodiscard]] std::string free_material_name(const std::string &base) const;
 
