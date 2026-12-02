@@ -1,0 +1,38 @@
+#pragma once
+
+#include <data/playground_smart_box_definition.h>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+// Heart of the software. For now it only reads options from a json file.
+class ParticlesPlaygroundSolver
+{
+  public:
+    // Reads the options json file. The solver is changed only if the whole file is valid:
+    // on error it keeps the state it had before the call.
+    // Throws std::runtime_error if the file cannot be opened or a box region is invalid, and
+    // nlohmann::json exceptions if it is malformed or a required key is missing.
+    void read_options(const std::filesystem::path &json_path);
+
+    // Name of the project, read from the "project_name" key of the options file.
+    [[nodiscard]] const std::string &get_project_name() const
+    {
+        return project_name;
+    }
+
+    // Box regions, read from the optional "box_regions" list of the options file.
+    // Each box is defined either by "center" + "dimensions" or by "lower_limit" + "upper_limit".
+    [[nodiscard]] const std::vector<PlaygroundSmartBoxDefinition> &get_box_regions() const
+    {
+        return box_regions;
+    }
+
+    // Every json key the solver understands. A test checks that each one is
+    // documented in docs/user_manual.md, so add new keys here too.
+    [[nodiscard]] static std::vector<std::string> option_keys();
+
+  private:
+    std::string project_name;
+    std::vector<PlaygroundSmartBoxDefinition> box_regions;
+};

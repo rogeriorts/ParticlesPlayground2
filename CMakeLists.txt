@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.21)
+
+# Default GPU target: RTX 3060 (compute capability 8.6). Override via preset.
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+  set(CMAKE_CUDA_ARCHITECTURES 86)
+endif()
+
+project(ParticlesPlayground2 LANGUAGES CXX CUDA)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CUDA_STANDARD 17)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+
+# Compiler warnings for C++ code (CUDA files are not covered).
+option(PPG_WARNINGS_AS_ERRORS "Treat C++ compiler warnings as errors" ON)
+if(MSVC)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/W4;/permissive-;/external:W0>")
+  if(PPG_WARNINGS_AS_ERRORS)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/WX>")
+  endif()
+endif()
+
+# Debug builds: device debug info for cuda-gdb / Nsight.
+add_compile_options("$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:CUDA>>:-G>")
+
+# Dependencies are declared in vcpkg.json and found here.
+option(PPG_SINGLE_PRECISION "Use float instead of double for Real / Real3" OFF)
+
+find_package(CUDAToolkit REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(Catch2 3 CONFIG REQUIRED)
+
+# Toolchain smoke test: runs a tiny kernel on the GPU.
+add_executable(gpu_check src/gpu_check.cu)
+
+add_subdirectory(src/solver)
+
+enable_testing()
+add_subdirectory(tests)

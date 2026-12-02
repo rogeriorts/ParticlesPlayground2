@@ -1,0 +1,69 @@
+#pragma once
+
+#include <data/math_operations.h>
+#include <stdexcept>
+
+// Axis-aligned box region. Based on PlaygroundSmartBoxDefinition of the original
+// ParticlesPlayground: it can be defined by center + dimensions, or by lower + upper
+// bounds, and it keeps all four quantities consistent.
+class PlaygroundSmartBoxDefinition
+{
+  public:
+    [[nodiscard]] bool get_is_defined() const
+    {
+        return is_defined;
+    }
+
+    void set_center_and_dimensions(Real3 center, Real3 dimensions)
+    {
+        if (dimensions.x <= 0 || dimensions.y <= 0 || dimensions.z <= 0)
+        {
+            throw std::runtime_error("Box dimensions must be positive real numbers");
+        }
+
+        box_center = center;
+        box_dimensions = dimensions;
+        box_lower_bounds = center - dimensions * static_cast<Real>(0.5);
+        box_upper_bounds = box_lower_bounds + dimensions;
+        is_defined = true;
+    }
+
+    void set_box_bounds(Real3 lower_bounds, Real3 upper_bounds)
+    {
+        const Real3 dimensions = upper_bounds - lower_bounds;
+        if (dimensions.x <= 0 || dimensions.y <= 0 || dimensions.z <= 0)
+        {
+            throw std::runtime_error("Upper bounds must be greater than lower bounds");
+        }
+
+        box_lower_bounds = lower_bounds;
+        box_upper_bounds = upper_bounds;
+        box_center = static_cast<Real>(0.5) * (lower_bounds + upper_bounds);
+        box_dimensions = dimensions;
+        is_defined = true;
+    }
+
+    [[nodiscard]] Real3 get_box_center() const
+    {
+        return box_center;
+    }
+    [[nodiscard]] Real3 get_box_dimensions() const
+    {
+        return box_dimensions;
+    }
+    [[nodiscard]] Real3 get_box_lower_bounds() const
+    {
+        return box_lower_bounds;
+    }
+    [[nodiscard]] Real3 get_box_upper_bounds() const
+    {
+        return box_upper_bounds;
+    }
+
+  private:
+    Real3 box_center{0, 0, 0};
+    Real3 box_dimensions{0, 0, 0};
+    Real3 box_lower_bounds{0, 0, 0};
+    Real3 box_upper_bounds{0, 0, 0};
+    bool is_defined{false};
+};

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "particles-playground2",
+  "version-string": "0.1.0",
+  "builtin-baseline": "cb75fa0f4727259547a0f1d03c79c978ad33f754",
+  "dependencies": [
+    "nlohmann-json",
+    "catch2"
+  ]
+}

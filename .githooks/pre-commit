@@ -1,0 +1,7 @@
+#!/bin/sh
+# Pre-commit checks:
+#  1. a commit that changes src/ must also change docs/   (scripts/check_docs.ps1)
+#  2. staged C++ files must be formatted                  (scripts/lint.ps1 -Staged)
+# Bypass (rarely, and say why): PPG_SKIP_DOCS_CHECK=1 / PPG_SKIP_LINT=1, or git commit --no-verify
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_docs.ps1 -Staged || exit 1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint.ps1 -Staged || exit 1

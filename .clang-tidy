@@ -1,0 +1,46 @@
+# Static analysis rules. Based on the C++ Core Guidelines.
+# Run with: scripts\lint.ps1
+Checks: >
+  -*,
+  bugprone-*,
+  cppcoreguidelines-*,
+  misc-const-correctness,
+  misc-non-private-member-variables-in-classes,
+  modernize-*,
+  performance-*,
+  readability-*,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -modernize-use-trailing-return-type,
+  -readability-function-cognitive-complexity,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -bugprone-easily-swappable-parameters
+
+WarningsAsErrors: '*'
+# Only report problems in our own headers, not in vcpkg / CUDA / system headers.
+HeaderFilterRegex: '.*[/\\]src[/\\].*'
+
+CheckOptions:
+  # Never leave a public data member: C.9 / C.131 of the Core Guidelines.
+  - key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic
+    value: false
+  # Naming: classes CamelCase, everything else snake_case (as in the original project).
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.FunctionCase
+    value: lower_case
+  - key: readability-identifier-naming.VariableCase
+    value: lower_case
+  - key: readability-identifier-naming.ParameterCase
+    value: lower_case
+  - key: readability-identifier-naming.MemberCase
+    value: lower_case
+  - key: readability-identifier-naming.NamespaceCase
+    value: lower_case
+  - key: readability-identifier-naming.ConstexprVariableCase
+    value: lower_case
