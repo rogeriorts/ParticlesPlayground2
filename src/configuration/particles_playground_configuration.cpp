@@ -34,6 +34,22 @@ constexpr const char *key_sources = "sources";
 constexpr const char *key_volumetric_sources = "volumetric_sources";
 constexpr const char *key_seed_point = "seed_point";
 constexpr const char *seed_point_center = "center"; // the value "seed_point": "center"
+constexpr const char *key_materials = "materials";
+constexpr const char *key_fluid_materials = "fluid_materials";
+constexpr const char *key_solid_materials = "solid_materials";
+constexpr const char *key_density = "density";
+constexpr const char *key_viscosity = "viscosity";
+constexpr const char *key_youngs_modulus = "youngs_modulus";
+constexpr const char *key_thermal_properties = "thermal_properties";
+constexpr const char *key_conductivity = "conductivity";
+constexpr const char *key_specific_heat = "specific_heat";
+constexpr const char *key_thermal_expansion_coefficient = "thermal_expansion_coefficient";
+constexpr const char *key_reference_temperature = "reference_temperature";
+
+const char *materials_key_of(MaterialKind kind)
+{
+    return kind == MaterialKind::fluid ? key_fluid_materials : key_solid_materials;
+}
 
 std::string ruler_divisions_rule()
 {
@@ -139,6 +155,101 @@ std::string read_box_name(const json &j)
     return name_json.get<std::string>(); // emptiness is checked by add_box_region
 }
 
+// A number that must be in the object
+Real read_number(const json &j, const char *key)
+{
+    if (!j.contains(key))
+    {
+        throw std::runtime_error(std::string("\"") + key + "\" is missing");
+    }
+    if (!j.at(key).is_number())
+    {
+        throw std::runtime_error(std::string("\"") + key + "\" must be a number");
+    }
+    return j.at(key).get<Real>();
+}
+
+// A material: { "name": ..., "density": ..., "viscosity" (fluid) or "youngs_modulus" (solid),
+// optionally "thermal_properties": { all four } }. The ranges are checked by the setters.
+MaterialDefinition read_material(const json &j, MaterialKind kind)
+{
+    if (!j.is_object())
+    {
+        throw std::runtime_error("a material is written between braces { ... }");
+    }
+    MaterialDefinition material(kind);
+    if (!j.contains(key_name))
+    {
+        throw std::runtime_error("the material has no \"name\"");
+    }
+    if (!j.at(key_name).is_string())
+    {
+        throw std::runtime_error("\"name\" must be text");
+    }
+    material.set_name(j.at(key_name).get<std::string>());
+    material.set_density(read_number(j, key_density));
+    if (kind == MaterialKind::fluid)
+    {
+        if (j.contains(key_youngs_modulus))
+        {
+            throw std::runtime_error("a fluid material has no \"youngs_modulus\" (a solid has)");
+        }
+        material.set_viscosity(read_number(j, key_viscosity));
+    }
+    else
+    {
+        if (j.contains(key_viscosity))
+        {
+            throw std::runtime_error("a solid material has no \"viscosity\" (a fluid has)");
+        }
+        material.set_youngs_modulus(read_number(j, key_youngs_modulus));
+    }
+    if (j.contains(key_thermal_properties))
+    {
+        const json &thermal_json = j.at(key_thermal_properties);
+        if (!thermal_json.is_object())
+        {
+            throw std::runtime_error("\"thermal_properties\" must be written between braces, with "
+                                     "all four: conductivity, specific_heat, "
+                                     "thermal_expansion_coefficient, reference_temperature");
+        }
+        ThermalProperties thermal;
+        thermal.conductivity = read_number(thermal_json, key_conductivity);
+        thermal.specific_heat = read_number(thermal_json, key_specific_heat);
+        thermal.thermal_expansion_coefficient =
+            read_number(thermal_json, key_thermal_expansion_coefficient);
+        thermal.reference_temperature = read_number(thermal_json, key_reference_temperature);
+        material.set_thermal_properties(thermal);
+    }
+    return material;
+}
+
+ordered_json write_material(const MaterialDefinition &material)
+{
+    ordered_json j;
+    j[key_name] = material.get_name();
+    j[key_density] = material.get_density();
+    if (material.get_kind() == MaterialKind::fluid)
+    {
+        j[key_viscosity] = material.get_viscosity();
+    }
+    else
+    {
+        j[key_youngs_modulus] = material.get_youngs_modulus();
+    }
+    if (material.get_thermal_properties().has_value())
+    {
+        const ThermalProperties &thermal = *material.get_thermal_properties();
+        ordered_json t;
+        t[key_conductivity] = thermal.conductivity;
+        t[key_specific_heat] = thermal.specific_heat;
+        t[key_thermal_expansion_coefficient] = thermal.thermal_expansion_coefficient;
+        t[key_reference_temperature] = thermal.reference_temperature;
+        j[key_thermal_properties] = std::move(t);
+    }
+    return j;
+}
+
 // A volumetric source: { "name": ..., "box_region": ..., "seed_point": "center" or {x, y, z} }.
 // "seed_point" may be left out: the center. Whether the box exists and the seed point is inside
 // it is checked by add_volumetric_source.
@@ -231,6 +342,15 @@ std::string describe_real3(const Real3 &v)
     std::ostringstream text;
     text.imbue(std::locale::classic());
     text << std::setprecision(6) << '(' << v.x << ", " << v.y << ", " << v.z << ')';
+    return text.str();
+}
+
+// "1000", "0.001", "2e+11": up to 6 significant digits, always with a dot
+std::string describe_number(Real value)
+{
+    std::ostringstream text;
+    text.imbue(std::locale::classic());
+    text << std::setprecision(6) << value;
     return text.str();
 }
 
@@ -412,6 +532,136 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
         {
             report.keys.push_back(
                 {0, key_box_regions, KeyStatus::not_in_file, "optional: no box regions"});
+        }
+
+        if (options.contains(key_materials))
+        {
+            const json &materials_json = options.at(key_materials);
+            if (!materials_json.is_object())
+            {
+                fail(
+                    0, key_materials,
+                    R"(materials: must be written as { "fluid_materials": [ ... ], "solid_materials": [ ... ] })");
+            }
+            report.keys.push_back({0, key_materials, KeyStatus::found, ""});
+            for (const MaterialKind kind : {MaterialKind::fluid, MaterialKind::solid})
+            {
+                const char *list_key = materials_key_of(kind);
+                const std::string kind_name = kind == MaterialKind::fluid ? "fluid" : "solid";
+                if (!materials_json.contains(list_key))
+                {
+                    report.keys.push_back({
+                        1,
+                        list_key,
+                        KeyStatus::not_in_file,
+                        "optional: no " + kind_name + " materials",
+                    });
+                    continue;
+                }
+                const json &list = materials_json.at(list_key);
+                if (!list.is_array())
+                {
+                    fail(1, list_key,
+                         std::string("materials: \"") + list_key +
+                             "\" must be a list: [ { ... }, { ... } ]");
+                }
+                report.keys.push_back({
+                    1,
+                    list_key,
+                    KeyStatus::found,
+                    std::to_string(list.size()) + " " + kind_name +
+                        (list.size() == 1 ? " material" : " materials"),
+                });
+                for (std::size_t i = 0; i < list.size(); ++i)
+                {
+                    const json &material_json = list.at(i);
+                    std::string label = "[" + std::to_string(i) + "]";
+                    if (material_json.is_object() && material_json.contains(key_name) &&
+                        material_json.at(key_name).is_string())
+                    {
+                        label += " " + material_json.at(key_name).get<std::string>();
+                    }
+                    try
+                    {
+                        configuration.add_material(read_material(material_json, kind));
+                    }
+                    catch (const std::exception &e)
+                    {
+                        fail(2, label,
+                             std::string("materials > ") + list_key + "[" + std::to_string(i) +
+                                 "]: " + e.what());
+                    }
+                    const MaterialDefinition &material = configuration.get_materials(kind).back();
+                    report.keys.push_back({2, label, KeyStatus::found, ""});
+                    report.keys.push_back({
+                        3,
+                        key_density,
+                        KeyStatus::found,
+                        describe_number(material.get_density()) + " kg/m3",
+                    });
+                    if (kind == MaterialKind::fluid)
+                    {
+                        report.keys.push_back({
+                            3,
+                            key_viscosity,
+                            KeyStatus::found,
+                            describe_number(material.get_viscosity()) + " Pa s",
+                        });
+                    }
+                    else
+                    {
+                        report.keys.push_back({
+                            3,
+                            key_youngs_modulus,
+                            KeyStatus::found,
+                            describe_number(material.get_youngs_modulus()) + " Pa",
+                        });
+                    }
+                    if (material.get_thermal_properties().has_value())
+                    {
+                        const ThermalProperties &thermal = *material.get_thermal_properties();
+                        report.keys.push_back({3, key_thermal_properties, KeyStatus::found, ""});
+                        report.keys.push_back({
+                            4,
+                            key_conductivity,
+                            KeyStatus::found,
+                            describe_number(thermal.conductivity) + " W/(m K)",
+                        });
+                        report.keys.push_back({
+                            4,
+                            key_specific_heat,
+                            KeyStatus::found,
+                            describe_number(thermal.specific_heat) + " J/(kg K)",
+                        });
+                        report.keys.push_back({
+                            4,
+                            key_thermal_expansion_coefficient,
+                            KeyStatus::found,
+                            describe_number(thermal.thermal_expansion_coefficient) + " 1/K",
+                        });
+                        report.keys.push_back({
+                            4,
+                            key_reference_temperature,
+                            KeyStatus::found,
+                            describe_number(thermal.reference_temperature) + " K",
+                        });
+                    }
+                    else
+                    {
+                        report.keys.push_back({
+                            3,
+                            key_thermal_properties,
+                            KeyStatus::not_in_file,
+                            "optional: no heat transfer",
+                        });
+                    }
+                }
+            }
+        }
+        else
+        {
+            report.keys.push_back(
+                {0, key_materials, KeyStatus::not_in_file, "optional: no materials"});
         }
 
         if (options.contains(key_sources))
@@ -618,6 +868,25 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
         }
         options.emplace_back(key_box_regions, std::move(boxes));
     }
+    if (!fluid_materials.empty() || !solid_materials.empty())
+    {
+        ordered_json materials;
+        for (const MaterialKind kind : {MaterialKind::fluid, MaterialKind::solid})
+        {
+            const auto &list = get_materials(kind);
+            if (list.empty())
+            {
+                continue;
+            }
+            ordered_json written = ordered_json::array();
+            for (const MaterialDefinition &material : list)
+            {
+                written.push_back(write_material(material));
+            }
+            materials[materials_key_of(kind)] = std::move(written);
+        }
+        options.emplace_back(key_materials, std::move(materials));
+    }
     if (!volumetric_sources.empty())
     {
         ordered_json list = ordered_json::array();
@@ -819,6 +1088,85 @@ void ParticlesPlaygroundConfiguration::set_domain_ruler_divisions(int divisions)
     domain_ruler_divisions = divisions;
 }
 
+const std::vector<MaterialDefinition> &
+ParticlesPlaygroundConfiguration::get_materials(MaterialKind kind) const
+{
+    return kind == MaterialKind::fluid ? fluid_materials : solid_materials;
+}
+
+std::vector<MaterialDefinition> &ParticlesPlaygroundConfiguration::materials_of(MaterialKind kind)
+{
+    return kind == MaterialKind::fluid ? fluid_materials : solid_materials;
+}
+
+std::optional<std::pair<MaterialKind, std::size_t>>
+ParticlesPlaygroundConfiguration::find_material(const std::string &name) const
+{
+    for (const MaterialKind kind : {MaterialKind::fluid, MaterialKind::solid})
+    {
+        const auto &list = get_materials(kind);
+        for (std::size_t i = 0; i < list.size(); ++i)
+        {
+            if (list.at(i).get_name() == name)
+            {
+                return std::make_pair(kind, i);
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+void ParticlesPlaygroundConfiguration::check_new_material(
+    const MaterialDefinition &material,
+    std::optional<std::pair<MaterialKind, std::size_t>> replaced) const
+{
+    if (material.get_name().empty())
+    {
+        throw std::runtime_error("\"name\" must not be empty");
+    }
+    const auto existing = find_material(material.get_name());
+    if (existing.has_value() && existing != replaced)
+    {
+        throw std::runtime_error("the name \"" + material.get_name() + "\" is already used by " +
+                                 materials_key_of(existing->first) + "[" +
+                                 std::to_string(existing->second) + "]");
+    }
+}
+
+void ParticlesPlaygroundConfiguration::add_material(MaterialDefinition material)
+{
+    check_new_material(material, std::nullopt);
+    materials_of(material.get_kind()).push_back(std::move(material));
+}
+
+void ParticlesPlaygroundConfiguration::replace_material(MaterialKind kind, std::size_t index,
+                                                        MaterialDefinition material)
+{
+    auto &list = materials_of(kind);
+    if (index >= list.size())
+    {
+        throw std::out_of_range(std::string(materials_key_of(kind)) + " has no material number " +
+                                std::to_string(index));
+    }
+    if (material.get_kind() != kind)
+    {
+        throw std::logic_error("replace_material: the material is of the other kind");
+    }
+    check_new_material(material, std::make_pair(kind, index));
+    list.at(index) = std::move(material);
+}
+
+void ParticlesPlaygroundConfiguration::remove_material(MaterialKind kind, std::size_t index)
+{
+    auto &list = materials_of(kind);
+    if (index >= list.size())
+    {
+        throw std::out_of_range(std::string(materials_key_of(kind)) + " has no material number " +
+                                std::to_string(index));
+    }
+    list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
+}
+
 std::optional<std::size_t>
 ParticlesPlaygroundConfiguration::find_volumetric_source(const std::string &name) const
 {
@@ -909,7 +1257,7 @@ Real3 ParticlesPlaygroundConfiguration::get_seed_point(std::size_t index) const
 
 std::vector<std::string> ParticlesPlaygroundConfiguration::top_level_keys()
 {
-    return {key_project_name, key_box_regions, key_sources, key_domain};
+    return {key_project_name, key_box_regions, key_materials, key_sources, key_domain};
 }
 
 std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
@@ -929,5 +1277,16 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_sources,
         key_volumetric_sources,
         key_seed_point,
+        key_materials,
+        key_fluid_materials,
+        key_solid_materials,
+        key_density,
+        key_viscosity,
+        key_youngs_modulus,
+        key_thermal_properties,
+        key_conductivity,
+        key_specific_heat,
+        key_thermal_expansion_coefficient,
+        key_reference_temperature,
     };
 }

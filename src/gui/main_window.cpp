@@ -9,7 +9,9 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTextCursor>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleValidator>
 #include <gui/mixed_value_spin_box.h>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -130,6 +132,30 @@ void show_vectors(const std::array<MixedValueSpinBox *, 3> &spin_boxes,
             spin_box->set_mixed();
         }
     }
+}
+
+// A field for a material property: any number, also in scientific notation ("2e11"), always
+// with a dot. Applied when the user presses Enter or leaves the field after typing in it.
+QLineEdit *make_number_field(const QString &tooltip)
+{
+    auto *field = new QLineEdit();
+    auto *validator = new QDoubleValidator(field);
+    validator->setNotation(QDoubleValidator::ScientificNotation);
+    validator->setLocale(QLocale::c());
+    field->setValidator(validator);
+    field->setToolTip(tooltip);
+    return field;
+}
+
+// The values of several materials: shown if they are the same, else empty with "(several)"
+void show_numbers(QLineEdit *field, const std::vector<Real> &values)
+{
+    const bool all_same =
+        !values.empty() && std::all_of(values.begin(), values.end(),
+                                       [&values](Real v) { return v == values.front(); });
+    field->setText(all_same ? QString::number(values.front(), 'g', 12) : QString());
+    field->setPlaceholderText(all_same ? QString() : QObject::tr("(several)"));
+    field->setModified(false);
 }
 
 // Two radio buttons showing a choice that may differ between the selected items (none checked)
@@ -256,6 +282,7 @@ MainWindow::MainWindow(QWidget *parent)
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
+    materials_item->setExpanded(true);
     show_status(tr("New configuration. Right-click Regions to add a box region, or open a file "
                    "with File > Open."));
 }
@@ -298,6 +325,14 @@ void MainWindow::build_menus()
     duplicate_box_action = edit_menu->addAction(tr("D&uplicate box region"));
     duplicate_box_action->setShortcut(QKeySequence(tr("Ctrl+D")));
     connect(duplicate_box_action, &QAction::triggered, this, &MainWindow::on_duplicate_box);
+
+    edit_menu->addSeparator();
+    add_fluid_material_action = edit_menu->addAction(tr("Add &fluid material"));
+    connect(add_fluid_material_action, &QAction::triggered, this,
+            [this] { on_add_material(MaterialKind::fluid); });
+    add_solid_material_action = edit_menu->addAction(tr("Add s&olid material"));
+    connect(add_solid_material_action, &QAction::triggered, this,
+            [this] { on_add_material(MaterialKind::solid); });
 
     edit_menu->addSeparator();
     add_source_action = edit_menu->addAction(tr("Add &volumetric source"));
@@ -371,11 +406,11 @@ QWidget *MainWindow::build_project_tree()
     regions_item = make_tree_item(nullptr, tr("Regions"), TreeNode::regions);
     domain_item = make_tree_item(nullptr, tr("Domain"), TreeNode::domain);
     sources_item = make_tree_item(nullptr, tr("Sources"), TreeNode::sources);
+    materials_item = make_tree_item(nullptr, tr("Materials"), TreeNode::materials);
+    materials_item->setToolTip(0, tr("materials: right-click to add a fluid or solid material"));
     const std::map<std::string, QTreeWidgetItem *> item_of_key{
-        {"project_name", project_item},
-        {"box_regions", regions_item},
-        {"domain", domain_item},
-        {"sources", sources_item},
+        {"project_name", project_item}, {"box_regions", regions_item}, {"domain", domain_item},
+        {"materials", materials_item},  {"sources", sources_item},
     };
     for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
     {
@@ -416,7 +451,9 @@ QWidget *MainWindow::build_settings_editor()
     domain_page = build_domain_page();
     box_page = build_box_page();
     source_page = build_source_page();
-    for (QWidget *page : {empty_page, project_page, domain_page, box_page, source_page})
+    material_page = build_material_page();
+    for (QWidget *page :
+         {empty_page, project_page, domain_page, box_page, source_page, material_page})
     {
         settings_pages->addWidget(page);
     }
@@ -564,6 +601,72 @@ QWidget *MainWindow::build_source_page()
     return make_page(this, grid, nullptr);
 }
 
+QWidget *MainWindow::build_material_page()
+{
+    auto *form = new QFormLayout();
+    material_name_edit = new QLineEdit();
+    material_name_edit->setToolTip(tr("name in the configuration file"));
+    form->addRow(tr("Name"), material_name_edit);
+
+    density_edit = make_number_field(tr("density in the configuration file: the density at "
+                                        "rest, in kg/m3"));
+    form->addRow(tr("Density (kg/m³)"), density_edit);
+    kind_property_label = new QLabel();
+    kind_property_edit = make_number_field(QString());
+    form->addRow(kind_property_label, kind_property_edit);
+
+    thermal_check = new QCheckBox(tr("Thermal properties (heat transfer)"));
+    thermal_check->setToolTip(tr("thermal_properties in the configuration file"));
+    form->addRow(thermal_check);
+    const std::array<QString, 4> thermal_labels{
+        tr("Conductivity (W/(m·K))"),
+        tr("Specific heat (J/(kg·K))"),
+        tr("Thermal expansion (1/K)"),
+        tr("Reference temperature (K)"),
+    };
+    const std::array<QString, 4> thermal_keys{
+        QStringLiteral("conductivity"),
+        QStringLiteral("specific_heat"),
+        QStringLiteral("thermal_expansion_coefficient"),
+        QStringLiteral("reference_temperature"),
+    };
+    const std::array<MaterialProperty, 4> thermal_properties{
+        MaterialProperty::conductivity,
+        MaterialProperty::specific_heat,
+        MaterialProperty::thermal_expansion_coefficient,
+        MaterialProperty::reference_temperature,
+    };
+    for (std::size_t i = 0; i < thermal_edits.size(); ++i)
+    {
+        thermal_edits.at(i) = make_number_field(
+            tr("thermal_properties > %1 in the configuration file").arg(thermal_keys.at(i)));
+        form->addRow(thermal_labels.at(i), thermal_edits.at(i));
+        QLineEdit *field = thermal_edits.at(i);
+        const MaterialProperty property = thermal_properties.at(i);
+        connect(field, &QLineEdit::editingFinished, this,
+                [this, property, field] { on_material_property_edited(property, field); });
+    }
+    auto *help = new QLabel(tr("Values in SI units; numbers like 2e11 are accepted."));
+    help->setWordWrap(true);
+    form->addRow(help);
+
+    connect(material_name_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_material_name_edited);
+    connect(density_edit, &QLineEdit::editingFinished, this,
+            [this] { on_material_property_edited(MaterialProperty::density, density_edit); });
+    connect(kind_property_edit, &QLineEdit::editingFinished, this,
+            [this]
+            {
+                const auto kind = selected_material_kind();
+                on_material_property_edited(kind == MaterialKind::solid
+                                                ? MaterialProperty::youngs_modulus
+                                                : MaterialProperty::viscosity,
+                                            kind_property_edit);
+            });
+    connect(thermal_check, &QCheckBox::clicked, this, &MainWindow::on_material_thermal_clicked);
+    return make_page(this, form, nullptr);
+}
+
 // --- files -------------------------------------------------------------------------
 
 void MainWindow::new_file()
@@ -576,6 +679,7 @@ void MainWindow::new_file()
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
+    materials_item->setExpanded(true);
     show_status(tr("New configuration."));
     session_log.event("New configuration (untitled)");
 }
@@ -601,6 +705,7 @@ bool MainWindow::open_file(const QString &path)
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
+    materials_item->setExpanded(true);
     if (document.get_added_defaults().empty())
     {
         show_status(tr("Opened %1").arg(path));
@@ -744,6 +849,19 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
         selection = sources.empty() ? TreeSelection{TreeNode::sources}
                                     : TreeSelection{TreeNode::source, sources.size() - 1};
     }
+    const auto &fluids = configuration.get_materials(MaterialKind::fluid);
+    const auto &solids = configuration.get_materials(MaterialKind::solid);
+    for (const auto &[node, list] : {
+             std::make_pair(TreeNode::fluid_material, &fluids),
+             std::make_pair(TreeNode::solid_material, &solids),
+         })
+    {
+        if (selection.node == node && selection.index >= list->size())
+        {
+            selection = list->empty() ? TreeSelection{TreeNode::materials}
+                                      : TreeSelection{node, list->size() - 1};
+        }
+    }
 
     refreshing = true;
     // The top-level items stay (so Regions keeps its expanded or collapsed state); the box
@@ -755,6 +873,18 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
         const bool is_domain = name == configuration.get_domain_name();
         make_tree_item(regions_item, to_qstring(name) + (is_domain ? tr("  (domain)") : QString()),
                        TreeNode::box, index);
+    }
+    // The fluid materials, then the solid materials
+    qDeleteAll(materials_item->takeChildren());
+    for (std::size_t index = 0; index < fluids.size(); ++index)
+    {
+        make_tree_item(materials_item, to_qstring(fluids.at(index).get_name()) + tr("  (fluid)"),
+                       TreeNode::fluid_material, index);
+    }
+    for (std::size_t index = 0; index < solids.size(); ++index)
+    {
+        make_tree_item(materials_item, to_qstring(solids.at(index).get_name()) + tr("  (solid)"),
+                       TreeNode::solid_material, index);
     }
     qDeleteAll(sources_item->takeChildren());
     for (std::size_t index = 0; index < sources.size(); ++index)
@@ -840,8 +970,24 @@ void MainWindow::refresh_settings_editor()
         refresh_source_page(selected_indices(TreeNode::source), selection.index);
         settings_pages->setCurrentWidget(source_page);
         break;
+    case TreeNode::fluid_material:
+    case TreeNode::solid_material:
+    {
+        const MaterialKind kind =
+            selection.node == TreeNode::fluid_material ? MaterialKind::fluid : MaterialKind::solid;
+        QString title = items.size() > 1 ? tr("Fluid materials") : tr("Fluid material");
+        if (kind == MaterialKind::solid)
+        {
+            title = items.size() > 1 ? tr("Solid materials") : tr("Solid material");
+        }
+        settings_title->setText(title + count);
+        refresh_material_page(kind, selected_indices(selection.node), selection.index);
+        settings_pages->setCurrentWidget(material_page);
+        break;
+    }
     case TreeNode::regions:
     case TreeNode::sources:
+    case TreeNode::materials:
     case TreeNode::none:
         // Regions and Sources have no settings of their own: their entries are their children
         settings_title->clear();
@@ -939,6 +1085,86 @@ void MainWindow::refresh_source_page(const std::vector<std::size_t> &sources, st
     }
 }
 
+void MainWindow::refresh_material_page(MaterialKind kind, const std::vector<std::size_t> &materials,
+                                       std::size_t lead)
+{
+    const auto &all = document.get_configuration().get_materials(kind);
+    const bool several = materials.size() > 1;
+    material_name_edit->setText(several ? QString() : to_qstring(all.at(lead).get_name()));
+    material_name_edit->setPlaceholderText(several ? tr("(each material keeps its name)")
+                                                   : QString());
+    material_name_edit->setEnabled(!several);
+    material_name_edit->setModified(false);
+
+    const auto values = [&](const std::function<Real(const MaterialDefinition &)> &get)
+    {
+        std::vector<Real> result;
+        result.reserve(materials.size());
+        for (const std::size_t index : materials)
+        {
+            result.push_back(get(all.at(index)));
+        }
+        return result;
+    };
+    show_numbers(density_edit, values([](const MaterialDefinition &m) { return m.get_density(); }));
+    if (kind == MaterialKind::fluid)
+    {
+        kind_property_label->setText(tr("Viscosity (Pa·s)"));
+        kind_property_edit->setToolTip(tr("viscosity in the configuration file: the dynamic "
+                                          "viscosity, in Pa s"));
+        show_numbers(kind_property_edit,
+                     values([](const MaterialDefinition &m) { return m.get_viscosity(); }));
+    }
+    else
+    {
+        kind_property_label->setText(tr("Young's modulus (Pa)"));
+        kind_property_edit->setToolTip(tr("youngs_modulus in the configuration file, in Pa"));
+        show_numbers(kind_property_edit,
+                     values([](const MaterialDefinition &m) { return m.get_youngs_modulus(); }));
+    }
+
+    // Thermal properties: checked, unchecked, or partly (some materials have them)
+    std::size_t with_thermal = 0;
+    for (const std::size_t index : materials)
+    {
+        with_thermal += all.at(index).get_thermal_properties().has_value() ? 1 : 0;
+    }
+    thermal_check->setTristate(with_thermal != 0 && with_thermal != materials.size());
+    Qt::CheckState state = Qt::PartiallyChecked;
+    if (with_thermal == 0)
+    {
+        state = Qt::Unchecked;
+    }
+    else if (with_thermal == materials.size())
+    {
+        state = Qt::Checked;
+    }
+    thermal_check->setCheckState(state);
+    const bool all_thermal = with_thermal == materials.size() && !materials.empty();
+    const std::array<std::function<Real(const ThermalProperties &)>, 4> thermal_values{
+        [](const ThermalProperties &t) { return t.conductivity; },
+        [](const ThermalProperties &t) { return t.specific_heat; },
+        [](const ThermalProperties &t) { return t.thermal_expansion_coefficient; },
+        [](const ThermalProperties &t) { return t.reference_temperature; },
+    };
+    for (std::size_t i = 0; i < thermal_edits.size(); ++i)
+    {
+        // The fields can be edited only when every selected material has thermal properties
+        thermal_edits.at(i)->setEnabled(all_thermal);
+        if (all_thermal)
+        {
+            show_numbers(thermal_edits.at(i),
+                         values([&thermal_values, i](const MaterialDefinition &m)
+                                { return thermal_values.at(i)(*m.get_thermal_properties()); }));
+        }
+        else
+        {
+            thermal_edits.at(i)->clear();
+            thermal_edits.at(i)->setPlaceholderText(QString());
+        }
+    }
+}
+
 void MainWindow::show_selection_in_3d(const std::vector<TreeSelection> &selection)
 {
     const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
@@ -978,7 +1204,10 @@ void MainWindow::update_actions()
 {
     const std::vector<TreeSelection> items = selected_items();
     const auto deletable = [](const TreeSelection &item)
-    { return item.node == TreeNode::box || item.node == TreeNode::source; };
+    {
+        return item.node == TreeNode::box || item.node == TreeNode::source ||
+               item.node == TreeNode::fluid_material || item.node == TreeNode::solid_material;
+    };
     const bool all_deletable = !items.empty() && std::all_of(items.begin(), items.end(), deletable);
     duplicate_box_action->setEnabled(items.size() == 1 && items.front().node == TreeNode::box);
     delete_box_action->setEnabled(all_deletable);
@@ -988,9 +1217,17 @@ void MainWindow::update_actions()
     }
     else
     {
-        delete_box_action->setText(!items.empty() && items.front().node == TreeNode::source
-                                       ? tr("&Delete volumetric source")
-                                       : tr("&Delete box region"));
+        const TreeNode node = items.empty() ? TreeNode::none : items.front().node;
+        QString text = tr("&Delete box region");
+        if (node == TreeNode::source)
+        {
+            text = tr("&Delete volumetric source");
+        }
+        else if (node == TreeNode::fluid_material || node == TreeNode::solid_material)
+        {
+            text = tr("&Delete material");
+        }
+        delete_box_action->setText(text);
     }
 }
 
@@ -1063,6 +1300,15 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
         return sources_item;
     case TreeNode::source:
         return sources_item->child(static_cast<int>(selection.index));
+    case TreeNode::materials:
+        return materials_item;
+    case TreeNode::fluid_material:
+        return materials_item->child(static_cast<int>(selection.index));
+    case TreeNode::solid_material:
+        // after the fluid materials
+        return materials_item->child(static_cast<int>(
+            document.get_configuration().get_materials(MaterialKind::fluid).size() +
+            selection.index));
     case TreeNode::none:
         break;
     }
@@ -1131,6 +1377,16 @@ void MainWindow::fill_tree_menu(QMenu &menu, TreeNode node) const
         menu.addAction(duplicate_box_action);
         menu.addAction(delete_box_action);
     }
+    if (node == TreeNode::materials || node == TreeNode::fluid_material ||
+        node == TreeNode::solid_material)
+    {
+        menu.addAction(add_fluid_material_action);
+        menu.addAction(add_solid_material_action);
+    }
+    if (node == TreeNode::fluid_material || node == TreeNode::solid_material)
+    {
+        menu.addAction(delete_box_action);
+    }
     if (node == TreeNode::sources || node == TreeNode::source)
     {
         menu.addAction(add_source_action);
@@ -1191,6 +1447,13 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
     update_actions(); // the menu shows the texts of the selected item
     saved =
         save({TreeNode::sources}, QStringLiteral("ui_add_volumetric_source.png"), true) && saved;
+    saved = save({TreeNode::materials}, QStringLiteral("ui_add_material.png"), true) && saved;
+    if (!configuration.get_materials(MaterialKind::fluid).empty())
+    {
+        saved =
+            save({TreeNode::fluid_material, 0}, QStringLiteral("ui_fluid_material.png"), false) &&
+            saved;
+    }
     if (!configuration.get_volumetric_sources().empty())
     {
         saved =
@@ -1277,19 +1540,119 @@ void MainWindow::on_delete_selected()
 {
     const std::vector<std::size_t> boxes = selected_indices(TreeNode::box);
     const std::vector<std::size_t> sources = selected_indices(TreeNode::source);
-    if (boxes.empty() && sources.empty())
+    const std::vector<std::size_t> fluids = selected_indices(TreeNode::fluid_material);
+    const std::vector<std::size_t> solids = selected_indices(TreeNode::solid_material);
+    if (boxes.empty() && sources.empty() && fluids.empty() && solids.empty())
     {
         return;
     }
     // Afterwards select the item that takes the place of the first deleted one
-    const TreeSelection next = !boxes.empty() ? TreeSelection{TreeNode::box, boxes.front()}
-                                              : TreeSelection{TreeNode::source, sources.front()};
+    TreeSelection next{TreeNode::materials};
+    if (!boxes.empty())
+    {
+        next = {TreeNode::box, boxes.front()};
+    }
+    else if (!sources.empty())
+    {
+        next = {TreeNode::source, sources.front()};
+    }
+    else if (!fluids.empty())
+    {
+        next = {TreeNode::fluid_material, fluids.front()};
+    }
+    else
+    {
+        next = {TreeNode::solid_material, solids.front()};
+    }
     try_edit(
-        [this, &boxes, &sources, &next]
+        [this, &boxes, &sources, &fluids, &solids, &next]
         {
-            document.remove_items(boxes, sources);
+            document.remove_items(boxes, sources, fluids, solids);
             return next;
         });
+}
+
+void MainWindow::on_add_material(MaterialKind kind)
+{
+    const TreeNode node =
+        kind == MaterialKind::fluid ? TreeNode::fluid_material : TreeNode::solid_material;
+    try_edit([this, kind, node] { return TreeSelection{node, document.add_material(kind)}; });
+    materials_item->setExpanded(true); // show the new material
+}
+
+std::optional<MaterialKind> MainWindow::selected_material_kind() const
+{
+    const TreeSelection selection = lead_selection();
+    if (selection.node == TreeNode::fluid_material)
+    {
+        return MaterialKind::fluid;
+    }
+    if (selection.node == TreeNode::solid_material)
+    {
+        return MaterialKind::solid;
+    }
+    return std::nullopt;
+}
+
+void MainWindow::on_material_name_edited()
+{
+    const TreeSelection selection = lead_selection();
+    const auto kind = selected_material_kind();
+    if (refreshing || !kind.has_value() || !material_name_edit->isModified())
+    {
+        return;
+    }
+    MaterialDefinition material =
+        document.get_configuration().get_materials(*kind).at(selection.index);
+    material.set_name(material_name_edit->text().toStdString());
+    try_edit(
+        [this, &selection, &material, kind]
+        {
+            document.replace_material(*kind, selection.index, material);
+            return selection;
+        });
+}
+
+void MainWindow::on_material_property_edited(MaterialProperty property, QLineEdit *field)
+{
+    const TreeSelection selection = lead_selection();
+    const auto kind = selected_material_kind();
+    if (refreshing || !kind.has_value() || !field->isModified())
+    {
+        return;
+    }
+    bool ok = false;
+    const double value = QLocale::c().toDouble(field->text(), &ok);
+    if (!ok)
+    {
+        return; // empty, or not a number yet: nothing to apply
+    }
+    const std::vector<std::size_t> materials = selected_indices(selection.node);
+    try_edit(
+        [this, &selection, &materials, kind, property, value]
+        {
+            document.set_materials_property(*kind, materials, property, static_cast<Real>(value));
+            return selection;
+        },
+        true);
+}
+
+void MainWindow::on_material_thermal_clicked(bool on)
+{
+    const TreeSelection selection = lead_selection();
+    const auto kind = selected_material_kind();
+    if (refreshing || !kind.has_value())
+    {
+        return;
+    }
+    const std::vector<std::size_t> materials = selected_indices(selection.node);
+    try_edit(
+        [this, &selection, &materials, kind, on]
+        {
+            document.set_materials_thermal(*kind, materials, on);
+            return selection;
+        },
+        true);
 }
 
 void MainWindow::on_add_source()

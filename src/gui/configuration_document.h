@@ -17,6 +17,18 @@ enum class BoxVector : std::uint8_t
     upper_limit,
 };
 
+// One property of a material, as shown in the window
+enum class MaterialProperty : std::uint8_t
+{
+    density,
+    viscosity,      // fluid
+    youngs_modulus, // solid
+    conductivity,
+    specific_heat,
+    thermal_expansion_coefficient,
+    reference_temperature,
+};
+
 // What the user interface edits: a configuration plus the file it belongs to and whether it has
 // unsaved changes. No Qt in here, so all of this is tested without opening a window.
 //
@@ -121,9 +133,31 @@ class ConfigurationDocument
     void shift_sources_seed_point_component(const std::vector<std::size_t> &sources, int axis,
                                             Real delta);
     // Removes these volumetric sources, then these boxes (so a box used only by sources removed
-    // with it can go too).
+    // with it can go too), and these materials.
     void remove_items(const std::vector<std::size_t> &boxes,
-                      const std::vector<std::size_t> &sources);
+                      const std::vector<std::size_t> &sources,
+                      const std::vector<std::size_t> &fluid_materials = {},
+                      const std::vector<std::size_t> &solid_materials = {});
+
+    // --- materials -------------------------------------------------------------------
+    // Adds a material with a free name ("fluid", "fluid 2", ... or "solid", ...) and default
+    // values (fluid: water, 1000 kg/m3 and 0.001 Pa s; solid: 2500 kg/m3 and 1e9 Pa), without
+    // thermal properties; returns its index in the list of its kind.
+    std::size_t add_material(MaterialKind kind);
+    // Does nothing if the material is the same as the current one.
+    void replace_material(MaterialKind kind, std::size_t index, MaterialDefinition material);
+    // Sets one property in each listed material of this kind (all or nothing). A thermal property
+    // needs the thermal properties of each material to be on.
+    void set_materials_property(MaterialKind kind, const std::vector<std::size_t> &materials,
+                                MaterialProperty property, Real value);
+    // Turns the thermal properties of each material on (with default values: water for a fluid,
+    // steel for a solid, at 293.15 K) or off. A material that has them already keeps its values.
+    void set_materials_thermal(MaterialKind kind, const std::vector<std::size_t> &materials,
+                               bool on);
+    // The default thermal properties of a kind (used when they are turned on).
+    [[nodiscard]] static ThermalProperties default_thermal_properties(MaterialKind kind);
+    // Same as free_box_name, for the names of the materials (fluid and solid).
+    [[nodiscard]] std::string free_material_name(const std::string &base) const;
 
     // First name of the form "<base>", "<base> 2", "<base> 3", ... that no box uses.
     [[nodiscard]] std::string free_box_name(const std::string &base) const;

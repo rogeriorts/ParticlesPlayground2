@@ -17,6 +17,22 @@
             "dimensions": { "x": 0.1, "y": 0.2, "z": 0.1 }
         }
     ],
+    "materials": {
+        "fluid_materials": [
+            {
+                "name": "water",
+                "density": 1000.0,
+                "viscosity": 0.001
+            }
+        ],
+        "solid_materials": [
+            {
+                "name": "walls",
+                "density": 2500.0,
+                "youngs_modulus": 1.0e9
+            }
+        ]
+    },
     "sources": {
         "volumetric_sources": [
             {

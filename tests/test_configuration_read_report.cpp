@@ -57,7 +57,8 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.file == data("complete.json").string());
     CHECK(report.added_defaults.empty());
 
-    // project_name, box_regions with 3 boxes, sources with 2 sources, domain with its keys
+    // project_name, box_regions with 3 boxes, materials (one fluid, one solid, each with
+    // thermal properties), sources with 2 sources, domain with its keys
     std::vector<std::string> keys;
     std::vector<int> depths;
     for (const ReportLine &line : report.keys)
@@ -66,12 +67,44 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
         depths.push_back(line.depth);
         CHECK(line.status == KeyStatus::found);
     }
-    CHECK(keys == std::vector<std::string>{
-                      "project_name", "box_regions", "[0] tank", "[1] water column", "[2] obstacle",
-                      "sources", "volumetric_sources", "[0] water", "box_region", "seed_point",
-                      "[1] jet", "box_region", "seed_point", "domain", "box_region",
-                      "visualization_settings", "ruler_divisions"});
-    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 2, 3, 3, 2, 3, 3, 0, 1, 1, 2});
+    CHECK(keys == std::vector<std::string>{"project_name",
+                                           "box_regions",
+                                           "[0] tank",
+                                           "[1] water column",
+                                           "[2] obstacle",
+                                           "materials",
+                                           "fluid_materials",
+                                           "[0] water",
+                                           "density",
+                                           "viscosity",
+                                           "thermal_properties",
+                                           "conductivity",
+                                           "specific_heat",
+                                           "thermal_expansion_coefficient",
+                                           "reference_temperature",
+                                           "solid_materials",
+                                           "[0] steel",
+                                           "density",
+                                           "youngs_modulus",
+                                           "thermal_properties",
+                                           "conductivity",
+                                           "specific_heat",
+                                           "thermal_expansion_coefficient",
+                                           "reference_temperature",
+                                           "sources",
+                                           "volumetric_sources",
+                                           "[0] water",
+                                           "box_region",
+                                           "seed_point",
+                                           "[1] jet",
+                                           "box_region",
+                                           "seed_point",
+                                           "domain",
+                                           "box_region",
+                                           "visualization_settings",
+                                           "ruler_divisions"});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 2, 3, 3, 3, 4, 4, 4, 4, 1, 2, 3,
+                                     3, 3, 4, 4, 4, 4, 0, 1, 2, 3, 3, 2, 3, 3, 0, 1, 1, 2});
 
     // the top-level keys come in the fixed order, the order of the project tree
     std::vector<std::string> top_level;
@@ -92,11 +125,15 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
           "center (1, 0.1, 0.2), dimensions (0.1, 0.2, 0.1)");
     CHECK(find_key(report, "ruler_divisions")->detail == "10");
     CHECK(find_key(report, "volumetric_sources")->detail == "2 volumetric sources");
-    CHECK(report.keys.at(8).detail == "\"water column\"");
-    CHECK(report.keys.at(9).detail == "center of the box region (0.2, 0.3, 0.2)");
-    CHECK(report.keys.at(11).detail == "\"tank\"");
-    CHECK(report.keys.at(12).detail == "custom point (1.2, 0.4, 0.2)");
-    CHECK(report.keys.at(14).detail == "\"tank\""); // the box region of the domain
+    CHECK(report.keys.at(8).detail == "1000 kg/m3");
+    CHECK(report.keys.at(9).detail == "0.001 Pa s");
+    CHECK(report.keys.at(13).detail == "0.00021 1/K");
+    CHECK(report.keys.at(18).detail == "2e+11 Pa");
+    CHECK(report.keys.at(27).detail == "\"water column\"");
+    CHECK(report.keys.at(28).detail == "center of the box region (0.2, 0.3, 0.2)");
+    CHECK(report.keys.at(30).detail == "\"tank\"");
+    CHECK(report.keys.at(31).detail == "custom point (1.2, 0.4, 0.2)");
+    CHECK(report.keys.at(33).detail == "\"tank\""); // the box region of the domain
 }
 
 TEST_CASE("missing visualization settings are reported as added, with their default value")
@@ -119,13 +156,15 @@ TEST_CASE("optional keys that are not in the file are reported as absent")
 {
     const ConfigurationReadReport report = report_of("only_project_name.json");
     REQUIRE(succeeded(report));
-    REQUIRE(report.keys.size() == 4);
+    REQUIRE(report.keys.size() == 5);
     CHECK(report.keys.at(1).key == "box_regions");
     CHECK(report.keys.at(1).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(2).key == "sources");
+    CHECK(report.keys.at(2).key == "materials");
     CHECK(report.keys.at(2).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(3).key == "domain");
+    CHECK(report.keys.at(3).key == "sources");
     CHECK(report.keys.at(3).status == KeyStatus::not_in_file);
+    CHECK(report.keys.at(4).key == "domain");
+    CHECK(report.keys.at(4).status == KeyStatus::not_in_file);
 }
 
 TEST_CASE("the report stops at the key that is wrong, and says why")

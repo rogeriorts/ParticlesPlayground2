@@ -178,6 +178,8 @@ through it:
 - the ruler of the domain has from 1 to `max_ruler_divisions` (100) divisions
   (default `default_ruler_divisions`, 10). The value is kept when the domain is
   removed, and written only when there is a domain;
+- every material has a non-empty name, unique among **all** the materials
+  (fluid and solid, so a name can later refer to any material);
 - every volumetric source has a non-empty name, unique among the sources, the
   name of an existing box region, and (when its seed point is custom) a seed
   point inside that box region (`is_inside`, faces included).
@@ -192,8 +194,9 @@ methods*, so a file and an edit are checked by exactly the same code.
 
 **Writing.** `write_file` writes the top-level keys in the fixed order of
 `ParticlesPlaygroundConfiguration::top_level_keys()`: `project_name`,
-`box_regions`, `sources`, `domain`. The project tree builds its top-level items
-from the same list (Project, Regions, Sources, Domain), so the file and the tree
+`box_regions`, `materials`, `sources`, `domain`. The project tree builds its
+top-level items from the same list (Project, Regions, Materials, Sources,
+Domain), so the file and the tree
 can never disagree; a test checks the saved order. `read_file` reads (and
 reports, in the session log) the keys in the same order. A new top-level option is
 added to that list, where its tree item goes. Inside the keys: inside a box
@@ -223,6 +226,17 @@ failed save never leaves a half-written configuration file.
   `set_box_bounds(lower, upper)`, and always keeps center, dimensions, lower
   and upper bounds consistent. Both setters throw `std::runtime_error` for
   non-positive sizes.
+- **`MaterialDefinition`** (`material_definition.h`) is a fluid or solid
+  material (`MaterialKind`, `is_solid` in the original): name, density (the
+  initial density), viscosity (fluid) or Young's modulus (solid), and optional
+  `ThermalProperties` (conductivity, specific heat, thermal expansion
+  coefficient, reference temperature: all or none, `std::optional` instead of
+  the original's -1). SI units. The setters check the ranges (> 0; expansion
+  >= 0) and throw without changing anything; setting the property of the other
+  kind is a `std::logic_error`. The configuration keeps two lists
+  (`get_materials(kind)`, written as `fluid_materials` and `solid_materials`),
+  `find_material(name)` searches both. The original's material interactions
+  (surface tension, contact angle per pair) are not ported yet.
 - **`VolumetricSource`** (`volumetric_source.h`) is a name, the **name** of its
   box region (like the domain, a name and not an index or a pointer, so it never
   dangles), and a seed point: `SeedPointMode::center` (the center of the box,
@@ -528,11 +542,12 @@ layers, so that almost everything is tested without opening a window:
 An item that only holds a list (Regions, Sources) has no settings of its own:
 selecting it shows an empty Settings Editor. Regions and Sources are expanded
 by default. The tree items are a `TreeNode` (`none`, `project`, `regions`,
-`domain`, `box`, `sources`, `source`) stored in each `QTreeWidgetItem`
+`domain`, `box`, `sources`, `source`, `materials`, `fluid_material`,
+`solid_material`) stored in each `QTreeWidgetItem`
 (`Qt::UserRole`, plus the index of the box or source); `current_selection()`
 reads it back as a `TreeSelection` (`node`, `index`). The Settings Editor is a
 `QStackedWidget` with one page per kind of item (empty, project, domain, box,
-source);
+source, material);
 `refresh_settings_editor()` picks and fills the page. When you add an option,
 follow the same standard: a new page (and maybe a new `TreeNode`), filled in
 `refresh_settings_editor()`.
@@ -573,6 +588,19 @@ item if selected); `selected_indices(node)` gives the indices of one kind.
   selected box and the box and seed point of every selected source
   (`set_highlighted_boxes`, `set_markers`; the highlight is one actor for all
   the boxes, each marker one sphere).
+
+**Materials in the window.** The fluid materials, then the solid materials, are
+the children of Materials (`TreeNode::fluid_material` / `solid_material`, the
+index in the list of the kind; `tree_item` adds the number of fluids for a
+solid). The material page uses `QLineEdit`s with a `QDoubleValidator` in
+scientific notation and the C locale (`make_number_field`), because the values
+span from 1e-5 to 1e11, which a spin box cannot show; there are no arrows, so a
+"(several)" field is just empty with a placeholder (`show_numbers`), and a
+value is applied on `editingFinished` only if the user typed (`isModified()`).
+Edits go through `set_materials_property(kind, materials, MaterialProperty,
+value)` and `set_materials_thermal(kind, materials, on)`
+(`default_thermal_properties`: water or steel at 293.15 K), all or nothing on a
+copy like the other multi-item edits.
 
 **Data flow.** Every user action calls `try_edit`, which runs one document edit
 and then `refresh()`. `refresh()` rebuilds the box items of the tree (the three

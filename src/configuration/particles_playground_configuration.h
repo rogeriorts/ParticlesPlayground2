@@ -2,6 +2,7 @@
 
 #include <configuration/configuration_read_report.h>
 #include <cstddef>
+#include <data/material_definition.h>
 #include <data/playground_smart_box_definition.h>
 #include <data/volumetric_source.h>
 #include <filesystem>
@@ -20,7 +21,9 @@
 //   - the domain, if any, is the name of an existing box,
 //   - the ruler of the domain has from 1 to max_ruler_divisions divisions,
 //   - every volumetric source has a non empty, unique name and the name of an existing box
-//     region, and a custom seed point inside that box region.
+//     region, and a custom seed point inside that box region,
+//   - every material has a non empty name, unique among all the materials (fluid and solid),
+//     and properties in their ranges (checked by MaterialDefinition).
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -115,6 +118,20 @@ class ParticlesPlaygroundConfiguration
     // Throws std::runtime_error if `divisions` is not from 1 to max_ruler_divisions.
     void set_domain_ruler_divisions(int divisions);
 
+    // --- materials -------------------------------------------------------------------
+    // The fluid materials or the solid materials, in the order of the file.
+    [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialKind kind) const;
+    // The kind and the index of the material with this name, if there is one.
+    [[nodiscard]] std::optional<std::pair<MaterialKind, std::size_t>>
+    find_material(const std::string &name) const;
+    // Adds a material at the end of the list of its kind.
+    void add_material(MaterialDefinition material);
+    // Replaces the material at `index` in the list of `kind`; the new one must be of that kind
+    // (std::logic_error otherwise). Throws std::out_of_range for a bad index.
+    void replace_material(MaterialKind kind, std::size_t index, MaterialDefinition material);
+    // Throws std::out_of_range for a bad index.
+    void remove_material(MaterialKind kind, std::size_t index);
+
     // --- sources (volumetric sources) ------------------------------------------------
     [[nodiscard]] const std::vector<VolumetricSource> &get_volumetric_sources() const
     {
@@ -132,8 +149,9 @@ class ParticlesPlaygroundConfiguration
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
 
     // The top-level keys of the configuration file in their fixed order: project_name,
-    // box_regions, sources, domain. It is the order of the items of the project tree (Project,
-    // Regions, Sources, Domain), which are built from this list, and the order in which
+    // box_regions, materials, sources, domain. It is the order of the items of the project tree
+    // (Project, Regions, Materials, Sources, Domain), which are built from this list, and the
+    // order in which
     // write_file writes them. A file written by hand may have them in any order.
     [[nodiscard]] static std::vector<std::string> top_level_keys();
 
@@ -146,6 +164,10 @@ class ParticlesPlaygroundConfiguration
     // so that a box may keep its own name.
     void check_new_box(const PlaygroundSmartBoxDefinition &box,
                        std::optional<std::size_t> replaced_index) const;
+    // Checks a material before it enters a list. `replaced` is the material it replaces.
+    void check_new_material(const MaterialDefinition &material,
+                            std::optional<std::pair<MaterialKind, std::size_t>> replaced) const;
+    [[nodiscard]] std::vector<MaterialDefinition> &materials_of(MaterialKind kind);
     // Checks a source before it enters the list, like check_new_box.
     void check_new_source(const VolumetricSource &source,
                           std::optional<std::size_t> replaced_index) const;
@@ -155,4 +177,6 @@ class ParticlesPlaygroundConfiguration
     std::string domain_name;
     int domain_ruler_divisions{default_ruler_divisions};
     std::vector<VolumetricSource> volumetric_sources;
+    std::vector<MaterialDefinition> fluid_materials;
+    std::vector<MaterialDefinition> solid_materials;
 };

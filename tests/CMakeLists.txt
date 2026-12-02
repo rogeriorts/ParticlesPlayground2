@@ -11,6 +11,7 @@ list(APPEND TESTS_LIST
   test_configuration_read_report
   test_session_log
   test_volumetric_sources
+  test_materials
 )
 
 foreach(test IN LISTS TESTS_LIST)

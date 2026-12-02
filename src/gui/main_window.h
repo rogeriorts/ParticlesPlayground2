@@ -8,10 +8,12 @@
 #include <gui/configuration_document.h>
 #include <gui/session_log.h>
 #include <memory>
+#include <optional>
 #include <postprocessor/particles_playground_post_processor.h>
 
 class QAction;
 class QCloseEvent;
+class QCheckBox;
 class QComboBox;
 class MixedValueSpinBox;
 class QLabel;
@@ -40,10 +42,14 @@ enum class TreeNode : std::uint8_t
     box,
     sources,
     source,
+    materials,
+    fluid_material,
+    solid_material,
 };
 
-// What is selected in the project tree. index is the box (TreeNode::box) or the volumetric
-// source (TreeNode::source); it is not used for the other items.
+// What is selected in the project tree. index is the box (TreeNode::box), the volumetric
+// source (TreeNode::source) or the material in the list of its kind (TreeNode::fluid_material,
+// TreeNode::solid_material); it is not used for the other items.
 struct TreeSelection
 {
     TreeNode node{TreeNode::none};
@@ -97,6 +103,7 @@ class MainWindow : public QMainWindow
     QWidget *build_domain_page();
     QWidget *build_box_page();
     QWidget *build_source_page();
+    QWidget *build_material_page();
     QWidget *build_session_log_panel();
     // Back to the default sizes, with the Session Log shown (View > Reset layout)
     void reset_layout();
@@ -121,6 +128,8 @@ class MainWindow : public QMainWindow
     // of being defined is shown. A field whose value differs between them shows "(several)".
     void refresh_box_page(const std::vector<std::size_t> &boxes, std::size_t lead);
     void refresh_source_page(const std::vector<std::size_t> &sources, std::size_t lead);
+    void refresh_material_page(MaterialKind kind, const std::vector<std::size_t> &materials,
+                               std::size_t lead);
     // Shows the selection in the 3D view: the selected box regions, and the box region and the
     // seed point of each selected volumetric source.
     void show_selection_in_3d(const std::vector<TreeSelection> &selection);
@@ -149,6 +158,13 @@ class MainWindow : public QMainWindow
     // Deletes the selected box region or volumetric source
     void on_delete_selected();
     void on_add_source();
+    void on_add_material(MaterialKind kind);
+    void on_material_name_edited();
+    // A material property typed in its field (applied to every selected material of the kind)
+    void on_material_property_edited(MaterialProperty property, QLineEdit *field);
+    void on_material_thermal_clicked(bool on);
+    // The kind and the selected materials of that kind, when materials are selected
+    [[nodiscard]] std::optional<MaterialKind> selected_material_kind() const;
     void on_source_name_edited();
     void on_source_box_chosen(int combo_index);
     void on_seed_mode_clicked(SeedPointMode mode);
@@ -190,12 +206,15 @@ class MainWindow : public QMainWindow
     QTreeWidgetItem *regions_item{nullptr};
     QTreeWidgetItem *domain_item{nullptr};
     QTreeWidgetItem *sources_item{nullptr};
+    QTreeWidgetItem *materials_item{nullptr};
 
     // actions that depend on the selection
     QAction *add_box_action{nullptr};
     QAction *duplicate_box_action{nullptr};
     QAction *delete_box_action{nullptr}; // deletes the selected box region or source
     QAction *add_source_action{nullptr};
+    QAction *add_fluid_material_action{nullptr};
+    QAction *add_solid_material_action{nullptr};
 
     // Settings Editor: one page per kind of tree item
     QLabel *settings_title{nullptr};
@@ -206,6 +225,7 @@ class MainWindow : public QMainWindow
     QWidget *domain_page{nullptr};
     QWidget *box_page{nullptr};
     QWidget *source_page{nullptr};
+    QWidget *material_page{nullptr};
 
     QLineEdit *project_name_edit{nullptr};
     QComboBox *domain_combo{nullptr};
@@ -224,6 +244,14 @@ class MainWindow : public QMainWindow
     QRadioButton *seed_center_button{nullptr};
     QRadioButton *seed_custom_button{nullptr};
     std::array<MixedValueSpinBox *, 3> seed_point{};
+
+    QLineEdit *material_name_edit{nullptr};
+    QLineEdit *density_edit{nullptr};
+    QLabel *kind_property_label{nullptr}; // "Viscosity" (fluid) or "Young's modulus" (solid)
+    QLineEdit *kind_property_edit{nullptr};
+    QCheckBox *thermal_check{nullptr};
+    // conductivity, specific heat, thermal expansion coefficient, reference temperature
+    std::array<QLineEdit *, 4> thermal_edits{};
 
     // True while the widgets are being filled from the document: their change signals are
     // ignored, so filling a widget is never mistaken for a user edit.

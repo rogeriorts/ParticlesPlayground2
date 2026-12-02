@@ -1,5 +1,6 @@
 #include <filesystem>
 #include <gui/configuration_document.h>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,18 @@ fs::path scratch_folder(const std::string &test_name)
     fs::remove_all(folder);
     fs::create_directories(folder);
     return folder;
+}
+
+// The thermal properties of a material, which the test expects it to have
+const ThermalProperties &thermal_of(const MaterialDefinition &material)
+{
+    const auto &thermal = material.get_thermal_properties();
+    if (!thermal.has_value())
+    {
+        throw std::runtime_error("the material " + material.get_name() +
+                                 " has no thermal properties");
+    }
+    return *thermal;
 }
 
 fs::path dam_break_file()
@@ -392,4 +405,70 @@ TEST_CASE("an arrow on a field that shows (several) moves each item from its own
     document.shift_sources_seed_point_component({0, 1}, 1, -0.1);
     CHECK(configuration.get_seed_point(0).y == Catch::Approx(0.2));
     CHECK(configuration.get_seed_point(1).y == Catch::Approx(0.4));
+}
+
+// --- materials ------------------------------------------------------------------------------
+
+TEST_CASE("new materials get a free name and default values of their kind")
+{
+    ConfigurationDocument document;
+    CHECK(document.add_material(MaterialKind::fluid) == 0);
+    CHECK(document.add_material(MaterialKind::fluid) == 1);
+    CHECK(document.add_material(MaterialKind::solid) == 0);
+    const auto &fluids = document.get_configuration().get_materials(MaterialKind::fluid);
+    const auto &solids = document.get_configuration().get_materials(MaterialKind::solid);
+    CHECK(fluids.at(0).get_name() == "fluid");
+    CHECK(fluids.at(1).get_name() == "fluid 2");
+    CHECK(fluids.at(0).get_density() == 1000.0);
+    CHECK(fluids.at(0).get_viscosity() == 0.001);
+    CHECK(solids.at(0).get_name() == "solid");
+    CHECK(solids.at(0).get_youngs_modulus() == 1.0e9);
+    CHECK(!solids.at(0).get_thermal_properties().has_value());
+    CHECK(document.is_modified());
+}
+
+TEST_CASE("several materials of one kind edited at once, all or nothing")
+{
+    ConfigurationDocument document;
+    document.add_material(MaterialKind::fluid);
+    document.add_material(MaterialKind::fluid);
+    const auto &fluids = document.get_configuration().get_materials(MaterialKind::fluid);
+
+    document.set_materials_property(MaterialKind::fluid, {0, 1}, MaterialProperty::density, 998.0);
+    CHECK(fluids.at(0).get_density() == 998.0);
+    CHECK(fluids.at(1).get_density() == 998.0);
+
+    // a thermal property needs the thermal properties on
+    CHECK_THROWS_WITH(document.set_materials_property(MaterialKind::fluid, {0, 1},
+                                                      MaterialProperty::conductivity, 0.5),
+                      Catch::Matchers::ContainsSubstring("turn them on first"));
+
+    document.set_materials_thermal(MaterialKind::fluid, {0, 1}, true);
+    REQUIRE(fluids.at(1).get_thermal_properties().has_value());
+    CHECK(thermal_of(fluids.at(1)).specific_heat == 4186.0); // water default
+    document.set_materials_property(MaterialKind::fluid, {0, 1}, MaterialProperty::conductivity,
+                                    0.5);
+    CHECK(thermal_of(fluids.at(0)).conductivity == 0.5);
+
+    // out of range in all: nothing changes
+    CHECK_THROWS(document.set_materials_property(MaterialKind::fluid, {0, 1},
+                                                 MaterialProperty::viscosity, -1.0));
+    CHECK(fluids.at(1).get_viscosity() == 0.001);
+
+    document.set_materials_thermal(MaterialKind::fluid, {0}, false);
+    CHECK(!fluids.at(0).get_thermal_properties().has_value());
+    CHECK(fluids.at(1).get_thermal_properties().has_value());
+}
+
+TEST_CASE("materials are deleted with the other selected items")
+{
+    ConfigurationDocument document;
+    document.add_material(MaterialKind::fluid);
+    document.add_material(MaterialKind::solid);
+    document.add_material(MaterialKind::solid);
+    document.remove_items({}, {}, {0}, {1});
+    CHECK(document.get_configuration().get_materials(MaterialKind::fluid).empty());
+    CHECK(document.get_configuration().get_materials(MaterialKind::solid).size() == 1);
+    CHECK(document.get_configuration().get_materials(MaterialKind::solid).at(0).get_name() ==
+          "solid");
 }
