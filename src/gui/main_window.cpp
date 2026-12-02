@@ -545,16 +545,14 @@ QWidget *MainWindow::build_global_settings_page()
                 [this, axis] { on_gravity_component_edited(axis); });
     }
 
-    // One form for the whole page. The help lines are short and never wrapped: several wrapped
-    // lines on one page make Qt give the page too little height and squeeze its rows.
+    // One form for the whole page, the gravity grid as its first row. No help lines: the
+    // settings are explained in the user manual.
     auto *form = new QFormLayout();
     form->addRow(gravity_grid);
-    form->addRow(new QLabel(tr("Default (0, -9.81, 0): downwards along y.")));
 
     maximum_expected_velocity_edit = make_number_field(
         tr("global_settings > maximum_expected_velocity in the configuration file"));
     form->addRow(tr("Maximum Expected Velocity (m/s)"), maximum_expected_velocity_edit);
-    form->addRow(new QLabel(tr("The highest velocity expected, greater than 0.")));
 
     kernel_type_combo = new QComboBox();
     kernel_type_combo->addItem(tr("Wendland"));
@@ -563,7 +561,6 @@ QWidget *MainWindow::build_global_settings_page()
         tr("global_settings > kernel_type in the configuration file (\"wendland\" or "
            "\"quintic\")"));
     form->addRow(tr("Kernel Type"), kernel_type_combo);
-    form->addRow(new QLabel(tr("The SPH kernel: how much each neighbor counts.")));
 
     connect(maximum_expected_velocity_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_maximum_expected_velocity_edited);
