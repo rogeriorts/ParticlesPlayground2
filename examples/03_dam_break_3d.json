@@ -1,0 +1,21 @@
+{
+    "project_name": "dam_break_3d",
+    "domain": "tank",
+    "box_regions": [
+        {
+            "name": "tank",
+            "lower_limit": { "x": -0.02, "y": -0.02, "z": -0.02 },
+            "upper_limit": { "x":  1.62, "y":  0.82, "z":  0.42 }
+        },
+        {
+            "name": "water column",
+            "lower_limit": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "upper_limit": { "x": 0.4, "y": 0.6, "z": 0.4 }
+        },
+        {
+            "name": "obstacle",
+            "center":     { "x": 1.0, "y": 0.1, "z": 0.2 },
+            "dimensions": { "x": 0.1, "y": 0.2, "z": 0.1 }
+        }
+    ]
+}

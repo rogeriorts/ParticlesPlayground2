@@ -1,0 +1,30 @@
+{
+    "project_name": "both_ways_to_define_a_box",
+    "box_regions": [
+        {
+            "name": "a, by center and dimensions",
+            "center":     { "x": 1.0, "y": 1.0, "z": 1.0 },
+            "dimensions": { "x": 2.0, "y": 2.0, "z": 2.0 }
+        },
+        {
+            "name": "b, by lower and upper limits (same box as a, moved 3 in x)",
+            "lower_limit": { "x": 3.0, "y": 0.0, "z": 0.0 },
+            "upper_limit": { "x": 5.0, "y": 2.0, "z": 2.0 }
+        },
+        {
+            "name": "c, a tall thin box",
+            "center":     { "x": 7.0, "y": 2.0, "z": 1.0 },
+            "dimensions": { "x": 0.5, "y": 4.0, "z": 0.5 }
+        },
+        {
+            "name": "d, a flat plate",
+            "lower_limit": { "x": 8.0, "y": 0.0, "z": -1.0 },
+            "upper_limit": { "x": 11.0, "y": 0.2, "z": 3.0 }
+        },
+        {
+            "name": "e, overlaps a and b",
+            "center":     { "x": 2.5, "y": 1.5, "z": 1.0 },
+            "dimensions": { "x": 2.0, "y": 1.0, "z": 1.0 }
+        }
+    ]
+}

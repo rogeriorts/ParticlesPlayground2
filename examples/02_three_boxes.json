@@ -1,0 +1,20 @@
+{
+    "project_name": "three_boxes",
+    "box_regions": [
+        {
+            "name": "inlet",
+            "center":     { "x": 1.0, "y": 2.0, "z": 3.0 },
+            "dimensions": { "x": 2.0, "y": 4.0, "z": 6.0 }
+        },
+        {
+            "name": "fluid block",
+            "lower_limit": { "x": -1.0, "y": -2.0, "z": -3.0 },
+            "upper_limit": { "x":  3.0, "y":  2.0, "z":  1.0 }
+        },
+        {
+            "name": "outlet_3",
+            "lower_limit": { "x": -0.5, "y": 0.0, "z": 10.0 },
+            "upper_limit": { "x":  0.5, "y": 1.0, "z": 12.0 }
+        }
+    ]
+}

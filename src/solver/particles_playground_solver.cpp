@@ -1,9 +1,12 @@
 #include <solver/particles_playground_solver.h>
 
+#include <algorithm>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace
 {
@@ -17,6 +20,7 @@ constexpr const char *key_center = "center";
 constexpr const char *key_dimensions = "dimensions";
 constexpr const char *key_lower_limit = "lower_limit";
 constexpr const char *key_upper_limit = "upper_limit";
+constexpr const char *key_domain = "domain";
 
 // A Real3 is written in json as {"x": 0.0, "y": 0.0, "z": 0.0}
 Real3 read_real3(const json &j)
@@ -74,6 +78,55 @@ PlaygroundSmartBoxDefinition read_box(const json &j)
     }
     return box;
 }
+
+// Reads the box_regions list. Box names must be unique, because other options (such as
+// "domain") refer to a box by its name.
+std::vector<PlaygroundSmartBoxDefinition> read_box_regions(const json &boxes_json)
+{
+    std::vector<PlaygroundSmartBoxDefinition> boxes;
+    std::unordered_map<std::string, std::size_t> index_of_name;
+    for (std::size_t i = 0; i < boxes_json.size(); ++i)
+    {
+        try
+        {
+            PlaygroundSmartBoxDefinition box = read_box(boxes_json[i]);
+            const auto [existing, inserted] = index_of_name.emplace(box.get_name(), i);
+            if (!inserted)
+            {
+                throw std::runtime_error("the name \"" + box.get_name() +
+                                         "\" is already used by box_regions[" +
+                                         std::to_string(existing->second) + "]");
+            }
+            boxes.push_back(std::move(box));
+        }
+        catch (const std::runtime_error &e)
+        {
+            throw std::runtime_error("box_regions[" + std::to_string(i) + "]: " + e.what());
+        }
+    }
+    return boxes;
+}
+
+// The domain is given by the name of one of the box regions. The returned box is a copy of
+// that box (it keeps the name).
+PlaygroundSmartBoxDefinition read_domain(const json &domain_json,
+                                         const std::vector<PlaygroundSmartBoxDefinition> &boxes)
+{
+    if (!domain_json.is_string())
+    {
+        throw std::runtime_error("domain: must be the name of a box in box_regions (text)");
+    }
+    const auto name = domain_json.get<std::string>();
+
+    const auto found =
+        std::find_if(boxes.begin(), boxes.end(), [&name](const PlaygroundSmartBoxDefinition &box)
+                     { return box.get_name() == name; });
+    if (found == boxes.end())
+    {
+        throw std::runtime_error("domain: there is no box named \"" + name + "\" in box_regions");
+    }
+    return *found;
+}
 } // namespace
 
 void ParticlesPlaygroundSolver::read_configuration_file(const std::filesystem::path &json_path)
@@ -93,28 +146,24 @@ void ParticlesPlaygroundSolver::read_configuration_file(const std::filesystem::p
     std::vector<PlaygroundSmartBoxDefinition> new_box_regions;
     if (options.contains(key_box_regions))
     {
-        const json &boxes_json = options.at(key_box_regions);
-        for (std::size_t i = 0; i < boxes_json.size(); ++i)
-        {
-            try
-            {
-                new_box_regions.push_back(read_box(boxes_json[i]));
-            }
-            catch (const std::runtime_error &e)
-            {
-                throw std::runtime_error("box_regions[" + std::to_string(i) + "]: " + e.what());
-            }
-        }
+        new_box_regions = read_box_regions(options.at(key_box_regions));
+    }
+
+    PlaygroundSmartBoxDefinition new_domain; // not defined unless "domain" is given
+    if (options.contains(key_domain))
+    {
+        new_domain = read_domain(options.at(key_domain), new_box_regions);
     }
 
     project_name = std::move(new_project_name);
     box_regions = std::move(new_box_regions);
+    domain = std::move(new_domain);
 }
 
 std::vector<std::string> ParticlesPlaygroundSolver::option_keys()
 {
     return {
         key_project_name, key_box_regions, key_name,        key_center,
-        key_dimensions,   key_lower_limit, key_upper_limit,
+        key_dimensions,   key_lower_limit, key_upper_limit, key_domain,
     };
 }

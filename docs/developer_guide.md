@@ -56,7 +56,9 @@ ParticlesPlayground2/
 ├── src/
 │   ├── gpu_check.cu      toolchain smoke test (runs a tiny kernel)
 │   ├── data/             basic types: Real / Real3, PlaygroundSmartBoxDefinition
-│   └── solver/           the solver library (ppg_solver)
+│   ├── solver/           the solver library (ppg_solver)
+│   └── postprocessor/    VTK 3D view: library (ppg_postprocessor_lib) and ppg_postprocessor.exe
+├── examples/             example configuration files (a test checks they all load)
 ├── tests/                one .cpp per test, registered in tests/CMakeLists.txt
 └── docs/                 this guide and the user manual
 ```
@@ -117,7 +119,8 @@ Dependencies are declared in `vcpkg.json` and found in `CMakeLists.txt` with
 3. Link it with `target_link_libraries` where it is used.
 4. Re-run `cmake --preset release`.
 
-Current dependencies: `nlohmann-json` (json) and `catch2` (tests).
+Current dependencies: `nlohmann-json` (json), `catch2` (tests) and `vtk` (3D
+view, post processor only).
 
 ## 4. How the solver works
 
@@ -131,6 +134,7 @@ At this stage it has one job: **read the configuration file**. It currently hold
 |---|---|---|
 | `project_name` (`std::string`) | `get_project_name()` | `"project_name"` (required) |
 | `box_regions` (`std::vector<PlaygroundSmartBoxDefinition>`) | `get_box_regions()` | `"box_regions"` (optional list) |
+| `domain` (`PlaygroundSmartBoxDefinition`) | `has_domain()`, `get_domain()` | `"domain"` (optional): the name of a box in `box_regions` |
 
 All attributes are private. Outside code reads them through `const` getters
 and changes them only through methods such as `read_configuration_file`.
@@ -157,8 +161,20 @@ with its index, e.g. `box_regions[1]: ...`.
 (`PlaygroundSmartBoxDefinition::set_name` / `get_name`). The class itself
 accepts any name (an unnamed box is allowed in code), but the configuration
 file reader requires `name` to be present, to be text, and not to be empty.
-Names are not required to be unique yet; if a feature starts to look boxes up by
-name, add that check in `read_configuration_file`.
+Names must be **unique**: other options refer to a box by its name, so
+`read_box_regions` rejects a repeated name and reports both indices
+(`box_regions[3]: the name "fluid" is already used by box_regions[1]`).
+
+**Referring to a box by name (the domain).** `"domain": "<box name>"` selects
+one of the box regions. `read_domain` looks the name up in the boxes that were
+just read (so the order of the keys in the file does not matter) and stores a
+**copy** of the box in `domain`, name included. The box also stays in
+`box_regions`. A copy is used instead of an index or a pointer into
+`box_regions` so it can never dangle when the vector changes. Without the key,
+`domain` stays a default box with `get_is_defined() == false`, which is what
+`has_domain()` reports. Use the same pattern (a name looked up after all boxes
+are read, with an error naming the missing box) for future options that refer
+to a box.
 
 ### Terminology
 
@@ -181,11 +197,13 @@ name, add that check in `read_configuration_file`.
         │                              required key is missing, and
         │                              type_error if the value has a wrong type
         │   4. build each box region → throws std::runtime_error if invalid
+        │      or if its name is already used
+        │   5. find the domain box   → throws std::runtime_error if no box has that name
         ▼
- solver attributes are filled (project_name, box_regions)
+ solver attributes are filled (project_name, box_regions, domain)
 ```
 
-Steps 1 to 4 work on local variables. The solver's own attributes are assigned
+Steps 1 to 5 work on local variables. The solver's own attributes are assigned
 only at the very end, so if the file is invalid the solver **keeps the state it
 had before the call** (strong exception guarantee).
 
@@ -220,6 +238,64 @@ solver.read_configuration_file("my_project.json");
 5. Document it in the user manual, writing the key in code format
    (for example `` `center` ``).
 
+### The post processor (3D view with VTK)
+
+`ParticlesPlaygroundPostProcessor` (`src/postprocessor/`) reads a configuration
+file through a `ParticlesPlaygroundSolver` and builds a VTK scene from it.
+`ppg_postprocessor.exe <configuration.json> [--screenshot image.png]` is a thin
+`main` around it. The class has three steps, so each can be tested alone:
+
+```
+read_configuration_file(path)   solver reads the file, then the scene is rebuilt
+        │                       (on error the scene is left as it was)
+        ▼
+ scene: 2 actors (faces, edges) + camera reset to see everything
+        │
+        ├── show()               opens the window and runs the interaction loop
+        └── save_screenshot(png) renders off screen and writes a png
+```
+
+**Why it is fast.** `make_box_geometry` (`box_geometry.h`) puts *all* boxes in
+two `vtkPolyData` objects: one with all the faces (6 quads per box, one color
+per face as cell data) and one with all the edges (12 lines per box). Both
+share the same `vtkPoints`. So there are always 2 mappers, 2 actors and 2 draw
+calls, whether there is 1 box or 10 000. The cell arrays are allocated at their
+exact size (`AllocateExact`), and the mappers are `StaticOn` because the data
+never changes after it is built. Do **not** go back to one `vtkCubeSource` plus
+mapper plus actor per box.
+
+**Looks.** Faces: opacity `face_opacity` (0.3), a color per box from a
+colorblind-friendly palette. Edges: black, opaque, `edge_line_width` (3 pixels),
+lighting off. The constants are in the class so tests and code agree.
+
+**Transparency.** Several overlapping translucent boxes are only drawn
+correctly with *depth peeling*. It needs alpha bit planes and no multisampling
+on the render window (`SetAlphaBitPlanes(1)`, `SetMultiSamples(0)`), so
+smoothing comes from FXAA instead (`renderer->SetUseFXAA(true)`).
+
+**Camera.** `reset_camera()` sets an oblique viewing direction (azimuth 35°,
+elevation 25°, view-up `+y`) and then calls `renderer->ResetCamera()`, which
+moves the camera back along that direction until the bounds of all actors fit.
+VTK takes the window aspect ratio into account, so it also works for narrow
+windows. If you change what is drawn, keep the camera reset after adding actors.
+
+**VTK build notes.**
+- VTK comes from vcpkg with `default-features: false` (no CGNS, NetCDF, SQL...).
+  The first build compiles VTK and takes a long time; afterwards it is cached in
+  vcpkg's binary cache.
+- Every executable that uses VTK rendering must call `ppg_enable_vtk(target)` in
+  its `CMakeLists.txt`. It runs `vtk_module_autoinit`, which registers the OpenGL
+  render window. Forgetting it gives an error when a `vtkRenderWindow` is
+  created.
+- Only the post processor links VTK. The solver does not depend on it.
+
+**Tests** (`tests/test_post_processor_boxes.cpp`) cover the geometry point by
+point, the actor properties (opacity, color, line width), that every corner of
+every box is inside the camera frustum (wide and narrow windows, boxes far
+apart), the empty and invalid file cases, and an off-screen render whose pixels
+are checked (black edges, colored faces, background). The last one needs an
+OpenGL context, so it does not run on a machine without a GPU or display.
+
 ### Keeping the docs in sync (automatic checks)
 
 Documentation is checked automatically, in three layers:
@@ -244,7 +320,8 @@ with the feature.
 ### Where tests live
 
 - One file per test topic: `tests/test_<topic>.cpp`, for example
-  `tests/test_read_configuration_file.cpp` and `tests/test_json_read_box_regions.cpp`.
+  `tests/test_read_configuration_file.cpp`, `tests/test_json_read_box_regions.cpp` and
+  `tests/test_json_read_domain.cpp`.
 - Register the file in the `TESTS_LIST` of `tests/CMakeLists.txt`:
 
   ```cmake

@@ -4,8 +4,9 @@ This manual explains how to set up a simulation. A simulation is described by a
 single **configuration file**: a JSON file that you write. As the solver grows,
 new options will be added here.
 
-> **Status:** the solver currently reads two options, `project_name` and
-> `box_regions`. The list of options below is complete for the current version.
+> **Status:** the solver currently reads three options: `project_name`,
+> `box_regions` and `domain`. The list of options below is complete for the
+> current version.
 
 ---
 
@@ -79,10 +80,12 @@ never both).
 
 | Key | Meaning |
 |---|---|
-| `name` | text that identifies the box, for example `"inlet"`. It must be text and must not be empty |
+| `name` | text that identifies the box, for example `"inlet"`. It must be text, must not be empty, and must be **different from the names of all the other boxes** |
 
-The solver stores this name with the box. Choose names that tell you what the
-box is. Use a different name for each box, so you can tell them apart later.
+The solver stores this name with the box. Other options refer to a box by its
+name (for example `domain`), so two boxes can never have the same name. Names
+are case sensitive: `"Tank"` and `"tank"` are different names. Choose names that
+tell you what the box is.
 
 **A. By center and dimensions**
 
@@ -133,6 +136,42 @@ Full example with three boxes:
 
 The boxes are kept in the same order as in the file (the first one is box 0).
 
+### `domain`
+
+| | |
+|---|---|
+| **Type** | text: the `name` of one of the boxes in `box_regions` |
+| **Required** | no (default: no domain) |
+| **Example** | `"domain": "tank"` |
+
+The domain is the region of space where the simulation happens. You define it
+in two steps: first describe the box in `box_regions`, then give its name to
+`domain`. The box stays in `box_regions` too, so the post processor still
+draws it.
+
+```json
+{
+    "project_name": "dam_break_3d",
+    "domain": "tank",
+    "box_regions": [
+        {
+            "name": "tank",
+            "lower_limit": { "x": -0.02, "y": -0.02, "z": -0.02 },
+            "upper_limit": { "x":  1.62, "y":  0.82, "z":  0.42 }
+        },
+        {
+            "name": "water column",
+            "lower_limit": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "upper_limit": { "x": 0.4, "y": 0.6, "z": 0.4 }
+        }
+    ]
+}
+```
+
+The domain can be any of the boxes, and `domain` can be written before or after
+`box_regions` in the file. The name must match exactly, including upper and
+lower case letters.
+
 ## 4. Common mistakes
 
 | Problem | What you see | Fix |
@@ -142,6 +181,9 @@ The boxes are kept in the same order as in the file (the first one is box 0).
 | Missing or extra comma, missing quote or brace | A json parse error | Compare your file with the minimal example. |
 | `project_name` is not text, e.g. `"project_name": 5` | A json type error | Put the value in double quotes. |
 | A box has no `name` | `box_regions[<n>]: the box has no "name"` | Add a `"name"` to the box. `<n>` is the position of the box, starting at 0. |
+| Two boxes have the same `name` | `box_regions[<n>]: the name "<name>" is already used by box_regions[<m>]` | Rename one of the two boxes. |
+| `domain` names a box that does not exist (or the case is different, e.g. `"Tank"` for `"tank"`) | `domain: there is no box named "<name>" in box_regions` | Use the exact name of one of the boxes. |
+| `domain` is not text, e.g. `"domain": 3` | `domain: must be the name of a box in box_regions (text)` | Write the box name in double quotes. |
 | A box `name` is empty (`""`) or is not text (e.g. `42`) | `box_regions[<n>]: "name" must not be empty` (or `"name" must be text`) | Give the box a name written in double quotes. |
 | A box uses both ways of definition, or neither | `box_regions[<n>]: define the box either with "center" and "dimensions" or with "lower_limit" and "upper_limit"` | Keep only one way. |
 | A box has `center` but no `dimensions` (or `lower_limit` without `upper_limit`) | A json error saying the key was not found | Add the missing key. |
@@ -158,6 +200,62 @@ which underlines JSON mistakes for you.
 3. Replace `my_first_project` with your own project name.
 4. Save the file.
 5. Give the path of this file to the solver.
+
+## 6. Looking at your configuration file in 3D
+
+The **post processor** reads a configuration file and opens a 3D window that
+shows what you described. Use it to check that your boxes are where you think
+they are. For now it draws the `box_regions`:
+
+- the **faces** of each box are transparent, with a different color for each box;
+- the **edges** are black lines, 3 pixels wide;
+- the camera starts looking at the scene from an angle, with **all the boxes
+  in view**.
+
+Open PowerShell **in the project folder** (the folder that contains `build`,
+`docs` and `examples`), for example:
+
+```powershell
+cd C:\repos\ParticlesPlayground2
+```
+
+The paths below are relative to that folder, so the commands fail with
+"module 'build' could not be loaded" if you run them from another folder.
+Run the viewer giving the path of your configuration file:
+
+```powershell
+.\build\release\src\postprocessor\ppg_postprocessor.exe my_project.json
+```
+
+The [examples](../examples/README.md) folder has ready-made configuration files
+to try, for example:
+
+```powershell
+.\build\release\src\postprocessor\ppg_postprocessor.exe examples\03_dam_break_3d.json
+```
+
+(Build it first with `scripts\setup.ps1`, see the Developer Guide.)
+
+**Controls**
+
+| Action | What it does |
+|---|---|
+| Left mouse button, drag | rotate the view |
+| Middle mouse button, drag (or Shift + left button) | move the view sideways |
+| Right mouse button, drag (or mouse wheel) | zoom in and out |
+| `r` | reset the camera to see everything again |
+| `q` or `e` | close the window |
+
+The vertical direction of the window is the **y axis**. If the file has no
+`box_regions`, the program prints a warning and shows an empty window. If the
+file has a mistake, it prints the error message (see section 4) and closes.
+
+**Saving a picture.** Add `--screenshot` and a file name to save the view as a
+PNG image instead of opening a window:
+
+```powershell
+.\build\release\src\postprocessor\ppg_postprocessor.exe my_project.json --screenshot view.png
+```
 
 ---
 

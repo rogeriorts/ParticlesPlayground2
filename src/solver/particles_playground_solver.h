@@ -30,6 +30,18 @@ class ParticlesPlaygroundSolver
         return box_regions;
     }
 
+    // The simulation domain, read from the optional "domain" key: the name of one of the box
+    // regions. It is a copy of that box (with its name). Check has_domain() first: without a
+    // "domain" key the returned box is not defined.
+    [[nodiscard]] bool has_domain() const
+    {
+        return domain.get_is_defined();
+    }
+    [[nodiscard]] const PlaygroundSmartBoxDefinition &get_domain() const
+    {
+        return domain;
+    }
+
     // Every json key the solver understands. A test checks that each one is
     // documented in docs/user_manual.md, so add new keys here too.
     [[nodiscard]] static std::vector<std::string> option_keys();
@@ -37,4 +49,5 @@ class ParticlesPlaygroundSolver
   private:
     std::string project_name;
     std::vector<PlaygroundSmartBoxDefinition> box_regions;
+    PlaygroundSmartBoxDefinition domain;
 };

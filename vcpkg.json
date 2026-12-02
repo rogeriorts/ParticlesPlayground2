@@ -5,6 +5,10 @@
   "builtin-baseline": "cb75fa0f4727259547a0f1d03c79c978ad33f754",
   "dependencies": [
     "nlohmann-json",
-    "catch2"
+    "catch2",
+    {
+      "name": "vtk",
+      "default-features": false
+    }
   ]
 }

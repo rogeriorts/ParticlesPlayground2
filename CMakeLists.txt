@@ -30,11 +30,27 @@ option(PPG_SINGLE_PRECISION "Use float instead of double for Real / Real3" OFF)
 find_package(CUDAToolkit REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Catch2 3 CONFIG REQUIRED)
+find_package(VTK CONFIG REQUIRED COMPONENTS
+  CommonCore
+  CommonDataModel
+  RenderingCore
+  RenderingOpenGL2
+  RenderingUI
+  InteractionStyle
+  IOImage
+)
+
+# Every executable that links VTK must call this, so VTK registers its OpenGL render window
+# and interactor classes (without it vtkRenderWindow cannot be created).
+function(ppg_enable_vtk target)
+  vtk_module_autoinit(TARGETS ${target} MODULES ${VTK_LIBRARIES})
+endfunction()
 
 # Toolchain smoke test: runs a tiny kernel on the GPU.
 add_executable(gpu_check src/gpu_check.cu)
 
 add_subdirectory(src/solver)
+add_subdirectory(src/postprocessor)
 
 enable_testing()
 add_subdirectory(tests)
