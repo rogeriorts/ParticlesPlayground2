@@ -1,11 +1,5 @@
 {
     "project_name": "dam_break_3d",
-    "domain": {
-        "box_region": "tank",
-        "visualization_settings": {
-            "ruler_divisions": 10
-        }
-    },
     "box_regions": [
         {
             "name": "tank",
@@ -31,5 +25,11 @@
                 "seed_point": "center"
             }
         ]
+    },
+    "domain": {
+        "box_region": "tank",
+        "visualization_settings": {
+            "ruler_divisions": 10
+        }
     }
 }

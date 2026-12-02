@@ -57,7 +57,7 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.file == data("complete.json").string());
     CHECK(report.added_defaults.empty());
 
-    // project_name, box_regions with 3 boxes, domain with its keys, sources with 2 sources
+    // project_name, box_regions with 3 boxes, sources with 2 sources, domain with its keys
     std::vector<std::string> keys;
     std::vector<int> depths;
     for (const ReportLine &line : report.keys)
@@ -68,10 +68,21 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     }
     CHECK(keys == std::vector<std::string>{
                       "project_name", "box_regions", "[0] tank", "[1] water column", "[2] obstacle",
-                      "domain", "box_region", "visualization_settings", "ruler_divisions",
                       "sources", "volumetric_sources", "[0] water", "box_region", "seed_point",
-                      "[1] jet", "box_region", "seed_point"});
-    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 2, 0, 1, 2, 3, 3, 2, 3, 3});
+                      "[1] jet", "box_region", "seed_point", "domain", "box_region",
+                      "visualization_settings", "ruler_divisions"});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 2, 3, 3, 2, 3, 3, 0, 1, 1, 2});
+
+    // the top-level keys come in the fixed order, the order of the project tree
+    std::vector<std::string> top_level;
+    for (const ReportLine &line : report.keys)
+    {
+        if (line.depth == 0)
+        {
+            top_level.push_back(line.key);
+        }
+    }
+    CHECK(top_level == ParticlesPlaygroundConfiguration::top_level_keys());
 
     CHECK(find_key(report, "project_name")->detail == "\"dam_break_3d\"");
     CHECK(find_key(report, "box_regions")->detail == "3 box regions");
@@ -79,12 +90,13 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
           "lower_limit (-0.02, -0.02, -0.02), upper_limit (1.62, 0.82, 0.42)");
     CHECK(find_key(report, "[2] obstacle")->detail ==
           "center (1, 0.1, 0.2), dimensions (0.1, 0.2, 0.1)");
-    CHECK(find_key(report, "box_region")->detail == "\"tank\"");
     CHECK(find_key(report, "ruler_divisions")->detail == "10");
     CHECK(find_key(report, "volumetric_sources")->detail == "2 volumetric sources");
-    CHECK(report.keys.at(13).detail == "center of the box region (0.2, 0.3, 0.2)");
-    CHECK(report.keys.at(15).detail == "\"tank\"");
-    CHECK(report.keys.at(16).detail == "custom point (1.2, 0.4, 0.2)");
+    CHECK(report.keys.at(8).detail == "\"water column\"");
+    CHECK(report.keys.at(9).detail == "center of the box region (0.2, 0.3, 0.2)");
+    CHECK(report.keys.at(11).detail == "\"tank\"");
+    CHECK(report.keys.at(12).detail == "custom point (1.2, 0.4, 0.2)");
+    CHECK(report.keys.at(14).detail == "\"tank\""); // the box region of the domain
 }
 
 TEST_CASE("missing visualization settings are reported as added, with their default value")
@@ -110,9 +122,9 @@ TEST_CASE("optional keys that are not in the file are reported as absent")
     REQUIRE(report.keys.size() == 4);
     CHECK(report.keys.at(1).key == "box_regions");
     CHECK(report.keys.at(1).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(2).key == "domain");
+    CHECK(report.keys.at(2).key == "sources");
     CHECK(report.keys.at(2).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(3).key == "sources");
+    CHECK(report.keys.at(3).key == "domain");
     CHECK(report.keys.at(3).status == KeyStatus::not_in_file);
 }
 

@@ -12,8 +12,8 @@ Both ways read and write the same file, so you can switch between them at any
 time. As the solver grows, new options will be added here.
 
 > **Status:** the solver currently reads four options: `project_name`,
-> `box_regions`, `domain` (with its `box_region`, and `ruler_divisions` in its
-> `visualization_settings`) and `sources` (with its `volumetric_sources`). The list of options below is complete for the
+> `box_regions`, `sources` (with its `volumetric_sources`) and `domain` (with its
+> `box_region`, and `ruler_divisions` in its `visualization_settings`). The list of options below is complete for the
 > current version.
 
 ---
@@ -86,8 +86,8 @@ configuration file is an item of the tree:
 |---|---|
 | `project_name` | **Project** |
 | `box_regions` | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
-| `domain` | **Domain** |
 | `sources` | **Sources**. Each volumetric source is a child of Sources, shown with its name |
+| `domain` | **Domain** |
 
 What is *inside* an option appears either as children in the tree (the box
 regions under Regions, the volumetric sources under Sources) or as settings in
@@ -253,8 +253,12 @@ log). Hide or show the panel with **View > Session Log**, and drag the bar
 above it to make it taller or shorter. If a file cannot be opened, the message
 box says why and the Session Log shows up to which key it was read.
 
-**About saved files.** The window writes the keys in a fixed order
-(`project_name`, `domain`, `box_regions`), indented, with each box in the form
+**About saved files.** The window writes the top-level keys in one fixed
+order, the order of the project tree: `project_name`, `box_regions`, `sources`,
+`domain` (Project, Regions, Sources, Domain). A file written by hand may have
+them in any order; it is read the same way, and saved in the fixed order. The
+box regions and the volumetric sources keep the order of their lists (the order
+of the tree). The file is indented, with each box in the form
 you chose. Numbers keep full precision. The fields in the window show 6
 decimals: if you edit a box region in the window, its values are saved with
 those 6 decimals. A file is saved safely: if saving fails (for example the
@@ -405,80 +409,6 @@ Full example with three boxes:
 
 The boxes are kept in the same order as in the file (the first one is box 0).
 
-### `domain`
-
-| | |
-|---|---|
-| **Type** | a group of settings: `box_region` (simulation) and `visualization_settings` > `ruler_divisions` (visualization) |
-| **Required** | no (default: no domain) |
-| **In the window** | project tree > **Domain** > Simulation Settings > Box region; Visualization Settings > Ruler divisions |
-| **Example** | `"domain": { "box_region": "tank", "visualization_settings": { "ruler_divisions": 10 } }` |
-
-The domain is the region of space where the simulation happens. You define it
-in two steps: first describe the box in `box_regions`, then give its name to
-the domain. The box stays in `box_regions` too.
-
-| Setting | Kind | Meaning |
-|---|---|---|
-| `box_region` | simulation | **required**. The `name` of one of the boxes in `box_regions`. The name must match exactly, including upper and lower case letters |
-| `visualization_settings` > `ruler_divisions` | visualization | optional, default `10`. A whole number from 1 to 100: in how many equal parts the ruler of the domain is cut (see below) |
-
-**The ruler.** The domain box is always drawn in 3D with a **ruler** along the
-three edges that start at its lower corner (`lower_limit`): one along x, one
-along y and one along z. Each edge is cut in `ruler_divisions` equal parts;
-each cut has a tick mark and its coordinate, and each edge has its name (`x`,
-`y`, `z`) just past its end. For example the tank below goes from x = -0.02 to
-x = 1.62; with 10 divisions the x ticks are at -0.02, 0.144, 0.308, ..., 1.62.
-When the labels would cover each other on the screen (an edge seen almost end
-on, or many divisions), some labels are hidden until you zoom in or turn the
-view; the coordinates at the two ends of each edge come first, and all the tick
-marks stay drawn.
-
-**In the window:** click **Domain** in the project tree. In **Simulation
-Settings**, choose a box region in the **Box region** list, or **(none)** for
-no domain; the chosen box region is marked "(domain)" under Regions. In
-**Visualization Settings**, set **Ruler divisions** (it can be changed only
-when there is a domain).
-
-![Domain selected: choose one of the box regions and the ruler divisions](images/ui_domain.png)
-
-**In the configuration file:**
-
-```json
-{
-    "project_name": "dam_break_3d",
-    "domain": {
-        "box_region": "tank",
-        "visualization_settings": {
-            "ruler_divisions": 10
-        }
-    },
-    "box_regions": [
-        {
-            "name": "tank",
-            "lower_limit": { "x": -0.02, "y": -0.02, "z": -0.02 },
-            "upper_limit": { "x":  1.62, "y":  0.82, "z":  0.42 }
-        },
-        {
-            "name": "water column",
-            "lower_limit": { "x": 0.0, "y": 0.0, "z": 0.0 },
-            "upper_limit": { "x": 0.4, "y": 0.6, "z": 0.4 }
-        }
-    ]
-}
-```
-
-The domain can be any of the boxes, and `domain` can be written before or after
-`box_regions` in the file. `visualization_settings` (or the `ruler_divisions`
-inside it) can be left out:
-
-```json
-"domain": { "box_region": "tank" }
-```
-
-> **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
-> That form is not read anymore; write `"domain": { "box_region": "tank" }`.
-
 ### `sources`
 
 | | |
@@ -551,9 +481,83 @@ source**, or select it and press `Delete`.
 }
 ```
 
-`sources` can be written before or after `box_regions`. The window writes it
-after them, and always writes `seed_point` (as `"center"` when it is the
+`sources` can be written anywhere in the file by hand. The window writes it
+after `box_regions` (the fixed order of the top-level keys), and always writes `seed_point` (as `"center"` when it is the
 center).
+
+### `domain`
+
+| | |
+|---|---|
+| **Type** | a group of settings: `box_region` (simulation) and `visualization_settings` > `ruler_divisions` (visualization) |
+| **Required** | no (default: no domain) |
+| **In the window** | project tree > **Domain** > Simulation Settings > Box region; Visualization Settings > Ruler divisions |
+| **Example** | `"domain": { "box_region": "tank", "visualization_settings": { "ruler_divisions": 10 } }` |
+
+The domain is the region of space where the simulation happens. You define it
+in two steps: first describe the box in `box_regions`, then give its name to
+the domain. The box stays in `box_regions` too.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `box_region` | simulation | **required**. The `name` of one of the boxes in `box_regions`. The name must match exactly, including upper and lower case letters |
+| `visualization_settings` > `ruler_divisions` | visualization | optional, default `10`. A whole number from 1 to 100: in how many equal parts the ruler of the domain is cut (see below) |
+
+**The ruler.** The domain box is always drawn in 3D with a **ruler** along the
+three edges that start at its lower corner (`lower_limit`): one along x, one
+along y and one along z. Each edge is cut in `ruler_divisions` equal parts;
+each cut has a tick mark and its coordinate, and each edge has its name (`x`,
+`y`, `z`) just past its end. For example the tank below goes from x = -0.02 to
+x = 1.62; with 10 divisions the x ticks are at -0.02, 0.144, 0.308, ..., 1.62.
+When the labels would cover each other on the screen (an edge seen almost end
+on, or many divisions), some labels are hidden until you zoom in or turn the
+view; the coordinates at the two ends of each edge come first, and all the tick
+marks stay drawn.
+
+**In the window:** click **Domain** in the project tree. In **Simulation
+Settings**, choose a box region in the **Box region** list, or **(none)** for
+no domain; the chosen box region is marked "(domain)" under Regions. In
+**Visualization Settings**, set **Ruler divisions** (it can be changed only
+when there is a domain).
+
+![Domain selected: choose one of the box regions and the ruler divisions](images/ui_domain.png)
+
+**In the configuration file:**
+
+```json
+{
+    "project_name": "dam_break_3d",
+    "box_regions": [
+        {
+            "name": "tank",
+            "lower_limit": { "x": -0.02, "y": -0.02, "z": -0.02 },
+            "upper_limit": { "x":  1.62, "y":  0.82, "z":  0.42 }
+        },
+        {
+            "name": "water column",
+            "lower_limit": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "upper_limit": { "x": 0.4, "y": 0.6, "z": 0.4 }
+        }
+    ],
+    "domain": {
+        "box_region": "tank",
+        "visualization_settings": {
+            "ruler_divisions": 10
+        }
+    }
+}
+```
+
+The domain can be any of the boxes. By hand, `domain` can be written anywhere in
+the file; the window writes it last (the fixed order of the top-level keys). `visualization_settings` (or the `ruler_divisions`
+inside it) can be left out:
+
+```json
+"domain": { "box_region": "tank" }
+```
+
+> **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
+> That form is not read anymore; write `"domain": { "box_region": "tank" }`.
 
 ## 5. Common mistakes
 
@@ -603,10 +607,10 @@ which underlines JSON mistakes for you.
 2. Click **Project** and type your project name in **Name**.
 3. Right-click **Regions** > **Add box region**, and set its name and size.
    Repeat for each box region.
-4. Click **Domain**, choose the box region where the simulation happens, and
-   set the **Ruler divisions** if 10 does not suit you.
-5. Right-click **Sources** > **Add volumetric source** for each source, and
+4. Right-click **Sources** > **Add volumetric source** for each source, and
    choose its box region and seed point.
+5. Click **Domain**, choose the box region where the simulation happens, and
+   set the **Ruler divisions** if 10 does not suit you.
 6. **File > Save** and choose a file name, for example `my_project.json`.
 
 **By hand**
@@ -614,7 +618,7 @@ which underlines JSON mistakes for you.
 1. Create a new text file named `my_project.json`.
 2. Paste the minimal example from section 2.
 3. Replace `my_first_project` with your own project name.
-4. Add `box_regions`, `domain` and `sources` if you need them (section 4).
+4. Add `box_regions`, `sources` and `domain` if you need them (section 4).
 5. Save the file. You can open it in the window to check it in 3D.
 
 ## 7. Looking at your configuration file in 3D (without the window)

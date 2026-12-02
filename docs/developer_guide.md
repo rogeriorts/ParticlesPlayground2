@@ -190,8 +190,14 @@ source uses, and moving or resizing a box so that a custom seed point of one of
 its sources would be outside it. The messages say which source is in the way. `read_file` builds the configuration *with these same
 methods*, so a file and an edit are checked by exactly the same code.
 
-**Writing.** `write_file` writes the keys in a fixed order (`project_name`,
-`domain`, `box_regions`, `sources`; inside a box `name` first; inside the
+**Writing.** `write_file` writes the top-level keys in the fixed order of
+`ParticlesPlaygroundConfiguration::top_level_keys()`: `project_name`,
+`box_regions`, `sources`, `domain`. The project tree builds its top-level items
+from the same list (Project, Regions, Sources, Domain), so the file and the tree
+can never disagree; a test checks the saved order. `read_file` reads (and
+reports, in the session log) the keys in the same order. A new top-level option is
+added to that list, where its tree item goes. Inside the keys: inside a box
+`name` first; inside the
 domain `box_region` then `visualization_settings` with `ruler_divisions`,
 always written; each volumetric source `name`, `box_region`, `seed_point`,
 written `"center"` or as a point; `sources` only when there is a source),

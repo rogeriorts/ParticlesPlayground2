@@ -43,6 +43,7 @@
 #include <cstring>
 #include <algorithm>
 #include <exception>
+#include <map>
 #include <optional>
 #include <filesystem>
 #include <vtkGenericOpenGLRenderWindow.h>
@@ -364,12 +365,22 @@ QWidget *MainWindow::build_project_tree()
     tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     tree->addAction(delete_box_action);
 
-    // One top-level item per top-level key of the configuration file
+    // One top-level item per top-level key of the configuration file, in the fixed order of
+    // ParticlesPlaygroundConfiguration::top_level_keys(), the order the file is written in
     project_item = make_tree_item(nullptr, tr("Project"), TreeNode::project);
     regions_item = make_tree_item(nullptr, tr("Regions"), TreeNode::regions);
     domain_item = make_tree_item(nullptr, tr("Domain"), TreeNode::domain);
     sources_item = make_tree_item(nullptr, tr("Sources"), TreeNode::sources);
-    tree->addTopLevelItems({project_item, regions_item, domain_item, sources_item});
+    const std::map<std::string, QTreeWidgetItem *> item_of_key{
+        {"project_name", project_item},
+        {"box_regions", regions_item},
+        {"domain", domain_item},
+        {"sources", sources_item},
+    };
+    for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
+    {
+        tree->addTopLevelItem(item_of_key.at(key)); // a key without an item is a bug: throws
+    }
     project_item->setToolTip(0, tr("project_name"));
     regions_item->setToolTip(0, tr("box_regions: right-click to add a box region"));
     domain_item->setToolTip(0, tr("domain"));

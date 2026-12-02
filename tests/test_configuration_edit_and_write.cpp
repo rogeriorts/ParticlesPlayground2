@@ -110,15 +110,15 @@ TEST_CASE("a written configuration file is readable by people and keeps the user
     sample_configuration().write_file(path);
     const std::string text = read_text(path);
 
-    // Keys in a fixed order: project name, domain, then the boxes
+    // Keys in the fixed order of the project tree: project name, the boxes, then the domain
     const auto project = text.find("\"project_name\"");
     const auto domain = text.find("\"domain\"");
     const auto boxes = text.find("\"box_regions\"");
     REQUIRE(project != std::string::npos);
     REQUIRE(domain != std::string::npos);
     REQUIRE(boxes != std::string::npos);
-    CHECK(project < domain);
-    CHECK(domain < boxes);
+    CHECK(project < boxes);
+    CHECK(boxes < domain);
 
     // Indented, one key per line
     CHECK(text.find("\n    \"project_name\"") != std::string::npos);
@@ -281,4 +281,34 @@ TEST_CASE("the solver can take a configuration from memory")
     CHECK(solver.get_box_regions().size() == 3);
     REQUIRE(solver.has_domain());
     CHECK(solver.get_domain().get_name() == "tank");
+}
+
+TEST_CASE("the top-level keys have one fixed order: the order of the project tree")
+{
+    // Project, Regions, Sources, Domain in the tree
+    CHECK(ParticlesPlaygroundConfiguration::top_level_keys() ==
+          std::vector<std::string>{"project_name", "box_regions", "sources", "domain"});
+
+    // A file with every option, written by hand in another order, is saved in the fixed order
+    const fs::path folder = scratch_folder("fixed_order");
+    const fs::path path = folder / "configuration.json";
+    {
+        std::ofstream out(path);
+        out << R"({
+            "sources": { "volumetric_sources": [ { "name": "s", "box_region": "tank" } ] },
+            "domain": { "box_region": "tank" },
+            "box_regions": [ { "name": "tank", "center": { "x": 0, "y": 0, "z": 0 },
+                               "dimensions": { "x": 1, "y": 1, "z": 1 } } ],
+            "project_name": "any order"
+        })";
+    }
+    ParticlesPlaygroundConfiguration::read_file(path).write_file(path);
+
+    const nlohmann::ordered_json written = nlohmann::ordered_json::parse(read_text(path));
+    std::vector<std::string> keys;
+    for (const auto &item : written.items())
+    {
+        keys.push_back(item.key());
+    }
+    CHECK(keys == ParticlesPlaygroundConfiguration::top_level_keys());
 }

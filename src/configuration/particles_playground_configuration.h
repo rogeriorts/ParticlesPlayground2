@@ -51,9 +51,10 @@ class ParticlesPlaygroundConfiguration
     // completed with default values. Currently: "domain".
     [[nodiscard]] static std::vector<std::string> options_with_visualization_settings();
 
-    // Writes the configuration file (keys in a fixed, readable order; each box in the form it
-    // was defined in). The file is first written next to the target and then moved over it,
-    // so an existing file is never left half written. Throws std::runtime_error on failure.
+    // Writes the configuration file (the top-level keys in the order of top_level_keys(); each
+    // box in the form it was defined in). The file is first written next to the target and then
+    // moved over it, so an existing file is never left half written. Throws std::runtime_error on
+    // failure.
     void write_file(const std::filesystem::path &json_path) const;
 
     // --- project name ------------------------------------------------------
@@ -129,6 +130,12 @@ class ParticlesPlaygroundConfiguration
     void remove_volumetric_source(std::size_t index);
     // The seed point of the source at `index`: the center of its box region, or its custom point.
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
+
+    // The top-level keys of the configuration file in their fixed order: project_name,
+    // box_regions, sources, domain. It is the order of the items of the project tree (Project,
+    // Regions, Sources, Domain), which are built from this list, and the order in which
+    // write_file writes them. A file written by hand may have them in any order.
+    [[nodiscard]] static std::vector<std::string> top_level_keys();
 
     // Every json key of the configuration file. A test checks that each one is documented in
     // docs/user_manual.md, so add new keys here too.
