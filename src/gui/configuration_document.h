@@ -99,8 +99,10 @@ class ConfigurationDocument
     // An empty name removes the domain.
     void set_domain_name(std::string name);
     void set_domain_ruler_divisions(int divisions);
-    // Does nothing if the gravity is the same.
+    // The global settings. Each one does nothing if the value is the same.
     void set_gravity(const Real3 &gravity);
+    void set_maximum_expected_velocity(Real velocity);
+    void set_kernel_type(KernelType type);
 
     // Adds a volumetric source with a free name ("source", "source 2", ...), in the first box
     // region that is not the domain (or the domain if it is the only box), with the first

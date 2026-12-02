@@ -260,9 +260,9 @@ above it to make it taller or shorter. If a file cannot be opened, the message
 box says why and the Session Log shows up to which key it was read.
 
 **About saved files.** The window writes the top-level keys in one fixed
-order, the order of the project tree: `project_name`, `gravity`,
+order, the order of the project tree: `project_name`, `global_settings`,
 `box_regions`, `materials`, `particle_groups`, `sources`, `domain` (Project,
-Gravity, Regions, Materials, Particle Groups, Sources, Domain). A file written by hand may have
+Global Settings, Regions, Materials, Particle Groups, Sources, Domain). A file written by hand may have
 them in any order; it is read the same way, and saved in the fixed order. The
 box regions and the volumetric sources keep the order of their lists (the order
 of the tree). The file is indented, with each box in the form
@@ -302,6 +302,61 @@ Tips for choosing a name:
   name may later be used to name folders and files.
 - Pick something that tells you what the simulation is, such as
   `dam_break_2D` or `rolling_tire_test`.
+
+### `global_settings`
+
+| | |
+|---|---|
+| **Type** | a group of settings: `gravity`, `maximum_expected_velocity`, `kernel_type` (all simulation settings) |
+| **Required** | no (default: every setting at its default value) |
+| **In the window** | project tree > **Global Settings** (the second item, right after Project) > Simulation Settings |
+| **Example** | `"global_settings": { "gravity": { "x": 0.0, "y": -9.81, "z": 0.0 }, "maximum_expected_velocity": 1.0, "kernel_type": "wendland" }` |
+
+The settings of the whole simulation, not of one item.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `gravity` | simulation | optional, default `{ "x": 0.0, "y": -9.81, "z": 0.0 }`. The acceleration of gravity, the same for every particle, in m/s². Any finite numbers: for example `{ "x": 0.0, "y": 0.0, "z": -1.62 }` for the Moon with z pointing up, or all zeros for no gravity |
+| `maximum_expected_velocity` | simulation | optional, default `1.0`. The highest velocity, in m/s, the particles are expected to reach. Greater than 0 |
+| `kernel_type` | simulation | optional, default `"wendland"`. The SPH kernel, the function that says how much each neighbor of a particle counts, by its distance: `"wendland"` or `"quintic"` (lower case) |
+
+Global Settings has no visualization settings.
+
+**In the window:** click **Global Settings** in the project tree. In
+**Simulation Settings**:
+
+- **Gravity (m/s²)**: type its **x**, **y** and **z** (or use the arrows) and
+  press Enter or leave the field.
+- **Maximum Expected Velocity (m/s)**: type a number and press Enter or leave
+  the field; numbers like `1e-3` are accepted.
+- **Kernel Type**: choose **Wendland** or **Quintic** in the list.
+
+![Global Settings selected: gravity, maximum expected velocity and kernel type](images/ui_global_settings.png)
+
+**In the configuration file:**
+
+```json
+{
+    "project_name": "dam_break_3d",
+    "global_settings": {
+        "gravity": { "x": 0.0, "y": -9.81, "z": 0.0 },
+        "maximum_expected_velocity": 1.0,
+        "kernel_type": "wendland"
+    }
+}
+```
+
+`global_settings`, or any setting inside it, can be left out: the default is
+used. The window always writes all three, right after `project_name` (the fixed
+order of the top-level keys), also when they are the defaults, so the saved
+file shows the values it uses.
+
+> **Changed:** `gravity` was a top-level key for a short time. It now goes
+> inside `global_settings`; a file with a top-level `gravity` is refused with a
+> message that says so.
+
+> **From the original ParticlesPlayground:** the kernel types are its
+> `WendlandKernel` and `QuinticKernel` (`set_kernel_type`).
 
 ### `box_regions`
 
@@ -719,41 +774,6 @@ inside it) can be left out:
 > **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
 > That form is not read anymore; write `"domain": { "box_region": "tank" }`.
 
-### `gravity`
-
-| | |
-|---|---|
-| **Type** | a vector: `x`, `y`, `z` (numbers, in m/s²) |
-| **Required** | no (default: `{ "x": 0.0, "y": -9.81, "z": 0.0 }`) |
-| **In the window** | project tree > **Gravity** > Simulation Settings > Gravity (x, y, z) |
-| **Example** | `"gravity": { "x": 0.0, "y": -9.81, "z": 0.0 }` |
-
-The acceleration of gravity, the same for every particle, in m/s². The default
-points down along y, with the value of the Earth (9.81 m/s²). Any finite numbers
-are accepted: for example `{ "x": 0.0, "y": 0.0, "z": -1.62 }` for the Moon
-with z pointing up, or all zeros for no gravity. Gravity is a simulation
-setting; it has no visualization settings.
-
-**In the window:** click **Gravity** in the project tree (the second item,
-right after Project). In **Simulation
-Settings**, type the **x**, **y** and **z** of the gravity (or use the arrows)
-and press Enter or leave the field.
-
-![Gravity selected: its x, y and z](images/ui_gravity.png)
-
-**In the configuration file:**
-
-```json
-{
-    "project_name": "dam_break_3d",
-    "gravity": { "x": 0.0, "y": -9.81, "z": 0.0 }
-}
-```
-
-`gravity` can be left out: the default is used. The window always writes it,
-right after `project_name` (the fixed order of the top-level keys), also when
-it is the default, so the saved file shows the gravity it uses.
-
 ## 5. Common mistakes
 
 In the window, the status bar shows the same messages in red, and the change
@@ -801,8 +821,12 @@ the window (File > Open) show them when they read the file.
 | `seed_point` is neither `"center"` nor a point | `sources > volumetric_sources[<n>]: "seed_point" must be "center" or a point { "x": 0.0, "y": 0.0, "z": 0.0 }` | Write `"center"` or `{ "x": ..., "y": ..., "z": ... }`. |
 | A custom `seed_point` is outside its box region | `sources > volumetric_sources[<n>]: "seed_point" (x, y, z) is outside its box region "<name>" ...` | Move the point inside the box, or use `"center"`. |
 | Deleting (in the window) a box region that a source uses | `the box "<name>" is used by the volumetric source "<source>": ...` | Give the source another box region, or delete the source first. |
-| `gravity` is not written between braces, e.g. `"gravity": [0, -9.81, 0]` | `gravity: must be written as { "x": 0.0, "y": -9.81, "z": 0.0 } (m/s2)` | Write the three numbers with their names `x`, `y`, `z`. |
-| `gravity` misses a coordinate, or one is not a number | `gravity: "y" is missing` (or `gravity: "z" must be a number`) | Give all three, without quotes. |
+| `global_settings` is not written between braces | `global_settings: must be written as { "gravity": { ... }, ... }` | Follow the example of `global_settings` in section 4. |
+| `gravity` written at the top level (the old place) | `gravity: now goes inside "global_settings": ...` | Move it: `"global_settings": { "gravity": { ... } }`. |
+| `gravity` is not written between braces, e.g. `"gravity": [0, -9.81, 0]` | `global_settings > gravity: must be written as { "x": 0.0, "y": -9.81, "z": 0.0 } (m/s2)` | Write the three numbers with their names `x`, `y`, `z`. |
+| `gravity` misses a coordinate, or one is not a number | `global_settings > gravity: "y" is missing` (or `"z" must be a number`) | Give all three, without quotes. |
+| `maximum_expected_velocity` is 0, negative or not a number | `global_settings: "maximum_expected_velocity" must be greater than 0 (m/s)` (or `must be a number (m/s)`) | Write a number greater than 0, without quotes. |
+| `kernel_type` is not one of the kernels, e.g. `"Wendland"` or `"gaussian"` | `global_settings: "kernel_type" must be "wendland" or "quintic"` | Write `"wendland"` or `"quintic"`, in lower case. |
 | Moving a box region (in the window) away from a custom seed point of its source | `the seed point of the volumetric source "<source>" would be outside the box "<name>": ...` | Move the seed point first, or use the center. |
 
 Tip: paste your file into any online JSON validator, or open it in VS Code,

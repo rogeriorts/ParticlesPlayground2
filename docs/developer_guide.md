@@ -188,9 +188,16 @@ through it:
 - every volumetric source has a non-empty name, unique among the sources, the
   name of an existing box region, and (when its seed point is custom) a seed
   point inside that box region (`is_inside`, faces included);
-- the gravity (`get_gravity` / `set_gravity`, a `Real3` in m/s²) has finite
-  components. It is optional in the file (`default_gravity()`, (0, -9.81, 0))
-  and always written, so a saved file shows the gravity it uses.
+- the global settings (`global_settings` in the file, Global Settings in the
+  tree): the gravity (`get_gravity` / `set_gravity`, a `Real3` in m/s²) has
+  finite components; the maximum expected velocity
+  (`get/set_maximum_expected_velocity`, m/s) is finite and greater than 0; the
+  kernel type is a `KernelType` (`data/kernel_type.h`: `wendland`, `quintic`,
+  written by `kernel_type_name` and read by `kernel_type_from_name`). Each one is
+  optional in the file (defaults: `default_gravity()` (0, -9.81, 0),
+  `default_maximum_expected_velocity` 1 m/s, `default_kernel_type` Wendland)
+  and all are always written, so a saved file shows the values it uses. A
+  top-level `gravity` (where it was before) is refused with a hint.
 
 Editing keeps references consistent: renaming a box with `replace_box_region`
 moves the domain and the volumetric sources that use it to the new name, and
@@ -202,9 +209,9 @@ methods*, so a file and an edit are checked by exactly the same code.
 
 **Writing.** `write_file` writes the top-level keys in the fixed order of
 `ParticlesPlaygroundConfiguration::top_level_keys()`: `project_name`,
-`gravity`, `box_regions`, `materials`, `particle_groups`, `sources`, `domain`.
+`global_settings`, `box_regions`, `materials`, `particle_groups`, `sources`, `domain`.
 The project tree builds its top-level items from the same list (Project,
-Gravity, Regions, Materials, Particle Groups, Sources, Domain), so the file and the tree
+Global Settings, Regions, Materials, Particle Groups, Sources, Domain), so the file and the tree
 can never disagree; a test checks the saved order. `read_file` reads (and
 reports, in the session log) the keys in the same order. A new top-level option is
 added to that list, where its tree item goes. Inside the keys: inside a box
@@ -561,12 +568,12 @@ An item that only holds a list (Regions, Sources) has no settings of its own:
 selecting it shows an empty Settings Editor. Regions and Sources are expanded
 by default. The tree items are a `TreeNode` (`none`, `project`, `regions`,
 `domain`, `box`, `sources`, `source`, `materials`, `fluid_material`,
-`solid_material`, `particle_groups`, `particle_group`, `gravity`) stored in each
+`solid_material`, `particle_groups`, `particle_group`, `global_settings`) stored in each
 `QTreeWidgetItem`
 (`Qt::UserRole`, plus the index of the box or source); `current_selection()`
 reads it back as a `TreeSelection` (`node`, `index`). The Settings Editor is a
 `QStackedWidget` with one page per kind of item (empty, project, domain, box,
-source, material, particle group, gravity);
+source, material, particle group, global settings);
 `refresh_settings_editor()` picks and fills the page. When you add an option,
 follow the same standard: a new page (and maybe a new `TreeNode`), filled in
 `refresh_settings_editor()`.

@@ -413,12 +413,17 @@ QWidget *MainWindow::build_project_tree()
     materials_item->setToolTip(0, tr("materials: right-click to add a fluid or solid material"));
     groups_item = make_tree_item(nullptr, tr("Particle Groups"), TreeNode::particle_groups);
     groups_item->setToolTip(0, tr("particle_groups: right-click to add a particle group"));
-    gravity_item = make_tree_item(nullptr, tr("Gravity"), TreeNode::gravity);
-    gravity_item->setToolTip(0, tr("gravity"));
+    global_settings_item =
+        make_tree_item(nullptr, tr("Global Settings"), TreeNode::global_settings);
+    global_settings_item->setToolTip(0, tr("global_settings"));
     const std::map<std::string, QTreeWidgetItem *> item_of_key{
-        {"project_name", project_item}, {"box_regions", regions_item},    {"domain", domain_item},
-        {"materials", materials_item},  {"particle_groups", groups_item}, {"sources", sources_item},
-        {"gravity", gravity_item},
+        {"project_name", project_item},
+        {"box_regions", regions_item},
+        {"domain", domain_item},
+        {"materials", materials_item},
+        {"particle_groups", groups_item},
+        {"sources", sources_item},
+        {"global_settings", global_settings_item},
     };
     for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
     {
@@ -461,7 +466,7 @@ QWidget *MainWindow::build_settings_editor()
     source_page = build_source_page();
     material_page = build_material_page();
     group_page = build_group_page();
-    gravity_page = build_gravity_page();
+    global_settings_page = build_global_settings_page();
     for (QWidget *page : {
              empty_page,
              project_page,
@@ -470,7 +475,7 @@ QWidget *MainWindow::build_settings_editor()
              source_page,
              material_page,
              group_page,
-             gravity_page,
+             global_settings_page,
          })
     {
         settings_pages->addWidget(page);
@@ -520,27 +525,51 @@ QWidget *MainWindow::build_domain_page()
     return make_page(this, simulation, visualization);
 }
 
-QWidget *MainWindow::build_gravity_page()
+QWidget *MainWindow::build_global_settings_page()
 {
-    auto *grid = new QGridLayout();
-    grid->addWidget(new QLabel(tr("x")), 0, 1, Qt::AlignHCenter);
-    grid->addWidget(new QLabel(tr("y")), 0, 2, Qt::AlignHCenter);
-    grid->addWidget(new QLabel(tr("z")), 0, 3, Qt::AlignHCenter);
-    grid->addWidget(new QLabel(tr("Gravity (m/s²)")), 1, 0);
+    // The gravity (x, y, z in a grid), then the other settings in a form, each followed by a
+    // help line on the whole width
+    auto *gravity_grid = new QGridLayout();
+    gravity_grid->addWidget(new QLabel(tr("x")), 0, 1, Qt::AlignHCenter);
+    gravity_grid->addWidget(new QLabel(tr("y")), 0, 2, Qt::AlignHCenter);
+    gravity_grid->addWidget(new QLabel(tr("z")), 0, 3, Qt::AlignHCenter);
+    gravity_grid->addWidget(new QLabel(tr("Gravity (m/s²)")), 1, 0);
     for (int axis = 0; axis < 3; ++axis)
     {
         const auto column = static_cast<std::size_t>(axis);
         gravity_fields.at(column) = new MixedValueSpinBox();
-        gravity_fields.at(column)->setToolTip(tr("gravity in the configuration file"));
-        grid->addWidget(gravity_fields.at(column), 1, axis + 1);
+        gravity_fields.at(column)->setToolTip(
+            tr("global_settings > gravity in the configuration file"));
+        gravity_grid->addWidget(gravity_fields.at(column), 1, axis + 1);
         connect(gravity_fields.at(column), &QDoubleSpinBox::valueChanged, this,
                 [this, axis] { on_gravity_component_edited(axis); });
     }
-    auto *help = new QLabel(tr("The acceleration of gravity, the same for every particle. "
-                               "Default: (0, -9.81, 0), downwards along y."));
-    help->setWordWrap(true);
-    grid->addWidget(help, 2, 0, 1, 4);
-    return make_page(this, grid, nullptr);
+
+    // One form for the whole page. The help lines are short and never wrapped: several wrapped
+    // lines on one page make Qt give the page too little height and squeeze its rows.
+    auto *form = new QFormLayout();
+    form->addRow(gravity_grid);
+    form->addRow(new QLabel(tr("Default (0, -9.81, 0): downwards along y.")));
+
+    maximum_expected_velocity_edit = make_number_field(
+        tr("global_settings > maximum_expected_velocity in the configuration file"));
+    form->addRow(tr("Maximum Expected Velocity (m/s)"), maximum_expected_velocity_edit);
+    form->addRow(new QLabel(tr("The highest velocity expected, greater than 0.")));
+
+    kernel_type_combo = new QComboBox();
+    kernel_type_combo->addItem(tr("Wendland"));
+    kernel_type_combo->addItem(tr("Quintic"));
+    kernel_type_combo->setToolTip(
+        tr("global_settings > kernel_type in the configuration file (\"wendland\" or "
+           "\"quintic\")"));
+    form->addRow(tr("Kernel Type"), kernel_type_combo);
+    form->addRow(new QLabel(tr("The SPH kernel: how much each neighbor counts.")));
+
+    connect(maximum_expected_velocity_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_maximum_expected_velocity_edited);
+    // activated: only a choice of the user, never a change made while filling the page
+    connect(kernel_type_combo, &QComboBox::activated, this, &MainWindow::on_kernel_type_chosen);
+    return make_page(this, form, nullptr);
 }
 
 QWidget *MainWindow::build_box_page()
@@ -1025,11 +1054,19 @@ void MainWindow::refresh_settings_editor()
         settings_pages->setCurrentWidget(domain_page);
         break;
     }
-    case TreeNode::gravity:
-        settings_title->setText(tr("Gravity"));
+    case TreeNode::global_settings:
+    {
+        settings_title->setText(tr("Global Settings"));
         show_vectors(gravity_fields, {configuration.get_gravity()});
-        settings_pages->setCurrentWidget(gravity_page);
+        show_numbers(maximum_expected_velocity_edit,
+                     {configuration.get_maximum_expected_velocity()});
+        const auto kernel = std::find(all_kernel_types.begin(), all_kernel_types.end(),
+                                      configuration.get_kernel_type());
+        kernel_type_combo->setCurrentIndex(
+            static_cast<int>(std::distance(all_kernel_types.begin(), kernel)));
+        settings_pages->setCurrentWidget(global_settings_page);
         break;
+    }
     case TreeNode::box:
         settings_title->setText((items.size() > 1 ? tr("Box regions") : tr("Box region")) + count);
         refresh_box_page(selected_indices(TreeNode::box), selection.index);
@@ -1391,8 +1428,8 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
         return regions_item;
     case TreeNode::domain:
         return domain_item;
-    case TreeNode::gravity:
-        return gravity_item;
+    case TreeNode::global_settings:
+        return global_settings_item;
     case TreeNode::box:
         return regions_item->child(static_cast<int>(selection.index));
     case TreeNode::sources:
@@ -1554,7 +1591,8 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
             save({TreeNode::box, box_index}, QStringLiteral("ui_box_region.png"), false) && saved;
     }
     saved = save({TreeNode::domain}, QStringLiteral("ui_domain.png"), false) && saved;
-    saved = save({TreeNode::gravity}, QStringLiteral("ui_gravity.png"), false) && saved;
+    saved =
+        save({TreeNode::global_settings}, QStringLiteral("ui_global_settings.png"), false) && saved;
     saved = save({TreeNode::regions}, QStringLiteral("ui_add_box_region.png"), true) && saved;
     update_actions(); // the menu shows the texts of the selected item
     saved =
@@ -1665,6 +1703,42 @@ void MainWindow::on_gravity_component_edited(int axis)
         [this, &gravity]
         {
             document.set_gravity(gravity);
+            return current_selection();
+        });
+}
+
+void MainWindow::on_maximum_expected_velocity_edited()
+{
+    if (refreshing || !maximum_expected_velocity_edit->isModified())
+    {
+        return;
+    }
+    bool ok = false;
+    const double value = QLocale::c().toDouble(maximum_expected_velocity_edit->text(), &ok);
+    if (!ok)
+    {
+        return; // empty, or not a number yet: nothing to apply
+    }
+    try_edit(
+        [this, value]
+        {
+            document.set_maximum_expected_velocity(static_cast<Real>(value));
+            return current_selection();
+        });
+}
+
+void MainWindow::on_kernel_type_chosen(int combo_index)
+{
+    if (refreshing || combo_index < 0 ||
+        static_cast<std::size_t>(combo_index) >= all_kernel_types.size())
+    {
+        return;
+    }
+    const KernelType type = all_kernel_types.at(static_cast<std::size_t>(combo_index));
+    try_edit(
+        [this, type]
+        {
+            document.set_kernel_type(type);
             return current_selection();
         });
 }

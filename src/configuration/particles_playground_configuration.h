@@ -2,6 +2,7 @@
 
 #include <configuration/configuration_read_report.h>
 #include <cstddef>
+#include <data/kernel_type.h>
 #include <data/material_definition.h>
 #include <data/particle_group_definition.h>
 #include <data/playground_smart_box_definition.h>
@@ -27,7 +28,8 @@
 //     and properties in their ranges (checked by MaterialDefinition),
 //   - every particle group has a non empty, unique name, a size and a kernel factor in their
 //     ranges (checked by ParticleGroupDefinition) and the name of an existing material,
-//   - the gravity is a vector of finite numbers.
+//   - the global settings: the gravity is a vector of finite numbers, the maximum expected
+//     velocity a finite number greater than 0.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -122,9 +124,12 @@ class ParticlesPlaygroundConfiguration
     // Throws std::runtime_error if `divisions` is not from 1 to max_ruler_divisions.
     void set_domain_ruler_divisions(int divisions);
 
-    // --- gravity ---------------------------------------------------------------------
-    // The acceleration of gravity, in m/s2. Optional in the file (default_gravity()), always
-    // written.
+    // --- global settings ---------------------------------------------------------------
+    // The settings of the whole simulation ("global_settings" in the file, Global Settings in the
+    // project tree). Each one is optional in the file (it then has its default value), and all
+    // of them are always written.
+
+    // The acceleration of gravity, in m/s2.
     [[nodiscard]] static Real3 default_gravity();
     [[nodiscard]] const Real3 &get_gravity() const
     {
@@ -132,6 +137,26 @@ class ParticlesPlaygroundConfiguration
     }
     // Throws std::runtime_error if a component is not a finite number.
     void set_gravity(const Real3 &value);
+
+    // The highest velocity the particles are expected to reach, in m/s.
+    static constexpr Real default_maximum_expected_velocity = 1.0;
+    [[nodiscard]] Real get_maximum_expected_velocity() const
+    {
+        return maximum_expected_velocity;
+    }
+    // Throws std::runtime_error if `velocity` is not a finite number greater than 0.
+    void set_maximum_expected_velocity(Real velocity);
+
+    // The SPH kernel.
+    static constexpr KernelType default_kernel_type = KernelType::wendland;
+    [[nodiscard]] KernelType get_kernel_type() const
+    {
+        return kernel_type;
+    }
+    void set_kernel_type(KernelType type)
+    {
+        kernel_type = type;
+    }
 
     // --- materials -------------------------------------------------------------------
     // The fluid materials or the solid materials, in the order of the file.
@@ -182,9 +207,9 @@ class ParticlesPlaygroundConfiguration
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
 
     // The top-level keys of the configuration file in their fixed order: project_name,
-    // gravity, box_regions, materials, particle_groups, sources, domain. It is the order of the
-    // items of the project tree (Project, Gravity, Regions, Materials, Particle Groups, Sources,
-    // Domain), which are built from this list, and the order in which
+    // global_settings, box_regions, materials, particle_groups, sources, domain. It is the order
+    // of the items of the project tree (Project, Global Settings, Regions, Materials, Particle
+    // Groups, Sources, Domain), which are built from this list, and the order in which
     // write_file writes them. A file written by hand may have them in any order.
     [[nodiscard]] static std::vector<std::string> top_level_keys();
 
@@ -217,4 +242,6 @@ class ParticlesPlaygroundConfiguration
     std::vector<MaterialDefinition> solid_materials;
     std::vector<ParticleGroupDefinition> particle_groups;
     Real3 gravity{default_gravity()};
+    Real maximum_expected_velocity{default_maximum_expected_velocity};
+    KernelType kernel_type{default_kernel_type};
 };

@@ -199,7 +199,7 @@ TEST_CASE("changing the ruler divisions is an edit; an invalid number is refused
     CHECK(document.get_configuration().get_domain_ruler_divisions() == 5);
 }
 
-TEST_CASE("changing the gravity is an edit; the same gravity is not")
+TEST_CASE("changing a global setting is an edit; the same value is not")
 {
     ConfigurationDocument document;
     document.open(dam_break_file());
@@ -212,6 +212,26 @@ TEST_CASE("changing the gravity is an edit; the same gravity is not")
     document.set_gravity(gravity);
     CHECK(document.is_modified());
     CHECK(document.get_configuration().get_gravity().x == Catch::Approx(2.0));
+}
+
+TEST_CASE("the maximum expected velocity and the kernel type are edits; a bad velocity is refused")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+
+    document.set_maximum_expected_velocity(
+        document.get_configuration().get_maximum_expected_velocity());
+    document.set_kernel_type(document.get_configuration().get_kernel_type());
+    CHECK(!document.is_modified());
+
+    CHECK_THROWS(document.set_maximum_expected_velocity(0));
+    CHECK(!document.is_modified());
+
+    document.set_maximum_expected_velocity(4.0);
+    CHECK(document.is_modified());
+    CHECK(document.get_configuration().get_maximum_expected_velocity() == Catch::Approx(4.0));
+    document.set_kernel_type(KernelType::quintic);
+    CHECK(document.get_configuration().get_kernel_type() == KernelType::quintic);
 }
 
 TEST_CASE("opening a file without its visualization settings adds them and marks a change")

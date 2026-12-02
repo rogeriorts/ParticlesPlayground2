@@ -46,7 +46,10 @@ constexpr const char *key_size = "size";
 constexpr const char *key_kernel_factor = "kernel_factor";
 constexpr const char *key_material = "material";
 constexpr const char *key_particle_group = "particle_group";
+constexpr const char *key_global_settings = "global_settings";
 constexpr const char *key_gravity = "gravity";
+constexpr const char *key_maximum_expected_velocity = "maximum_expected_velocity";
+constexpr const char *key_kernel_type = "kernel_type";
 
 const char *materials_key_of(MaterialType type)
 {
@@ -531,32 +534,108 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
             "\"" + configuration.get_project_name() + "\"",
         });
 
+        // gravity was a top-level key before it moved into global_settings
         if (options.contains(key_gravity))
         {
-            try
+            fail(0, key_gravity,
+                 "gravity: now goes inside \"global_settings\": { \"global_settings\": { "
+                 "\"gravity\": { \"x\": 0.0, \"y\": -9.81, \"z\": 0.0 } } }");
+        }
+        if (options.contains(key_global_settings))
+        {
+            const json &settings_json = options.at(key_global_settings);
+            if (!settings_json.is_object())
             {
-                configuration.set_gravity(read_gravity(options.at(key_gravity)));
+                fail(0, key_global_settings,
+                     R"(global_settings: must be written as { "gravity": { ... }, )"
+                     R"("maximum_expected_velocity": 1.0, "kernel_type": "wendland" })");
             }
-            catch (const std::runtime_error &e)
+            report.keys.push_back({0, key_global_settings, KeyStatus::found, ""});
+
+            if (settings_json.contains(key_gravity))
             {
-                fail(0, key_gravity, e.what());
+                try
+                {
+                    configuration.set_gravity(read_gravity(settings_json.at(key_gravity)));
+                }
+                catch (const std::runtime_error &e)
+                {
+                    fail(1, key_gravity, std::string("global_settings > ") + e.what());
+                }
             }
             report.keys.push_back({
-                0,
+                1,
                 key_gravity,
-                KeyStatus::found,
-                describe_real3(configuration.get_gravity()) + " m/s2",
+                settings_json.contains(key_gravity) ? KeyStatus::found : KeyStatus::not_in_file,
+                describe_real3(configuration.get_gravity()) + " m/s2" +
+                    (settings_json.contains(key_gravity) ? "" : " (default)"),
+            });
+
+            if (settings_json.contains(key_maximum_expected_velocity))
+            {
+                const json &velocity_json = settings_json.at(key_maximum_expected_velocity);
+                if (!velocity_json.is_number())
+                {
+                    fail(1, key_maximum_expected_velocity,
+                         "global_settings: \"maximum_expected_velocity\" must be a number (m/s)");
+                }
+                try
+                {
+                    configuration.set_maximum_expected_velocity(velocity_json.get<Real>());
+                }
+                catch (const std::runtime_error &e)
+                {
+                    fail(1, key_maximum_expected_velocity, e.what());
+                }
+            }
+            const bool has_velocity = settings_json.contains(key_maximum_expected_velocity);
+            report.keys.push_back({
+                1,
+                key_maximum_expected_velocity,
+                has_velocity ? KeyStatus::found : KeyStatus::not_in_file,
+                describe_number(configuration.get_maximum_expected_velocity()) + " m/s" +
+                    (has_velocity ? "" : " (default)"),
+            });
+
+            if (settings_json.contains(key_kernel_type))
+            {
+                const json &kernel_json = settings_json.at(key_kernel_type);
+                const auto type = kernel_json.is_string()
+                                      ? kernel_type_from_name(kernel_json.get<std::string>())
+                                      : std::nullopt;
+                if (type.has_value())
+                {
+                    configuration.set_kernel_type(*type);
+                }
+                else
+                {
+                    fail(1, key_kernel_type,
+                         R"(global_settings: "kernel_type" must be "wendland" or "quintic")");
+                }
+            }
+            const bool has_kernel = settings_json.contains(key_kernel_type);
+            report.keys.push_back({
+                1,
+                key_kernel_type,
+                has_kernel ? KeyStatus::found : KeyStatus::not_in_file,
+                "\"" + std::string(kernel_type_name(configuration.get_kernel_type())) + "\"" +
+                    (has_kernel ? "" : " (default)"),
             });
         }
         else
         {
             report.keys.push_back({
                 0,
-                key_gravity,
+                key_global_settings,
                 KeyStatus::not_in_file,
-                describe_real3(configuration.get_gravity()) + " m/s2 (default)",
+                "default values: gravity " + describe_real3(configuration.get_gravity()) +
+                    " m/s2, maximum_expected_velocity " +
+                    describe_number(configuration.get_maximum_expected_velocity()) +
+                    " m/s, kernel_type \"" +
+                    std::string(kernel_type_name(configuration.get_kernel_type())) + "\"",
             });
         }
+
         if (options.contains(key_box_regions))
         {
             const json &boxes_json = options.at(key_box_regions);
@@ -1005,7 +1084,11 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
         sources[key_volumetric_sources] = std::move(list);
         options.emplace_back(key_sources, std::move(sources));
     }
-    options.emplace_back(key_gravity, write_real3(gravity));
+    ordered_json global_settings;
+    global_settings[key_gravity] = write_real3(gravity);
+    global_settings[key_maximum_expected_velocity] = maximum_expected_velocity;
+    global_settings[key_kernel_type] = kernel_type_name(kernel_type);
+    options.emplace_back(key_global_settings, std::move(global_settings));
 
     ordered_json j;
     for (const std::string &key : top_level_keys())
@@ -1201,6 +1284,16 @@ void ParticlesPlaygroundConfiguration::set_gravity(const Real3 &value)
         throw std::runtime_error(R"(gravity: "x", "y" and "z" must be finite numbers)");
     }
     gravity = value;
+}
+
+void ParticlesPlaygroundConfiguration::set_maximum_expected_velocity(Real velocity)
+{
+    if (!std::isfinite(velocity) || velocity <= 0)
+    {
+        throw std::runtime_error(
+            "global_settings: \"maximum_expected_velocity\" must be greater than 0 (m/s)");
+    }
+    maximum_expected_velocity = velocity;
 }
 
 const std::vector<MaterialDefinition> &
@@ -1477,8 +1570,8 @@ Real3 ParticlesPlaygroundConfiguration::get_seed_point(std::size_t index) const
 std::vector<std::string> ParticlesPlaygroundConfiguration::top_level_keys()
 {
     return {
-        key_project_name,    key_gravity, key_box_regions, key_materials,
-        key_particle_groups, key_sources, key_domain,
+        key_project_name,    key_global_settings, key_box_regions, key_materials,
+        key_particle_groups, key_sources,         key_domain,
     };
 }
 
@@ -1509,6 +1602,9 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_kernel_factor,
         key_material,
         key_particle_group,
+        key_global_settings,
         key_gravity,
+        key_maximum_expected_velocity,
+        key_kernel_type,
     };
 }

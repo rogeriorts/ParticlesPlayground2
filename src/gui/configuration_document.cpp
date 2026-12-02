@@ -142,6 +142,26 @@ void ConfigurationDocument::set_gravity(const Real3 &gravity)
     modified = true;
 }
 
+void ConfigurationDocument::set_maximum_expected_velocity(Real velocity)
+{
+    if (velocity == configuration.get_maximum_expected_velocity())
+    {
+        return;
+    }
+    configuration.set_maximum_expected_velocity(velocity);
+    modified = true;
+}
+
+void ConfigurationDocument::set_kernel_type(KernelType type)
+{
+    if (type == configuration.get_kernel_type())
+    {
+        return;
+    }
+    configuration.set_kernel_type(type);
+    modified = true;
+}
+
 std::size_t ConfigurationDocument::add_volumetric_source()
 {
     const auto &boxes = configuration.get_box_regions();
