@@ -4,9 +4,9 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDir>
-#include <QDockWidget>
 #include <QFontDatabase>
 #include <QPlainTextEdit>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTextCursor>
 #include <QComboBox>
@@ -31,6 +31,7 @@
 #include <QRadioButton>
 #include <QSpinBox>
 #include <QSplitter>
+#include <gui/grip_splitter.h>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStringList>
@@ -57,6 +58,15 @@ constexpr int settings_editor_width = 400;
 constexpr int view_width = 1000;
 constexpr int window_height = 820;
 constexpr int log_panel_height = 220;
+// Where the layout is remembered (Windows registry: HKEY_CURRENT_USER\Software\...)
+const char *const settings_organization = "ParticlesPlayground2";
+const char *const settings_application = "ppg_gui";
+// Smallest sizes a part can be dragged to, in pixels
+constexpr int tree_minimum_width = 120;
+constexpr int settings_editor_minimum_width = 260;
+constexpr int view_minimum_width = 200;
+constexpr int top_minimum_height = 240;
+constexpr int log_minimum_height = 80;
 constexpr int spin_box_decimals = 6;
 constexpr double spin_box_limit = 1.0e6;
 constexpr double spin_box_step = 0.1;
@@ -181,7 +191,8 @@ QWidget *make_page(QWidget *parent, QLayout *simulation, QLayout *visualization)
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent), view(new QVTKOpenGLNativeWidget(this))
+    : QMainWindow(parent), panels_splitter(new GripSplitter(Qt::Horizontal)),
+      main_splitter(new GripSplitter(Qt::Vertical, this)), view(new QVTKOpenGLNativeWidget(this))
 {
     // 3D view: the post processor draws into the render window of the Qt widget.
     auto const render_window = vtkSmartPointer<vtkGenericOpenGLRenderWindow>::New();
@@ -194,28 +205,34 @@ MainWindow::MainWindow(QWidget *parent)
 
     build_menus();
 
-    // From left to right: project tree, Settings Editor, 3D view
-    auto *splitter = new QSplitter(this);
-    splitter->addWidget(build_project_tree());
-    splitter->addWidget(build_settings_editor());
-    splitter->addWidget(view);
-    splitter->setStretchFactor(2, 1);
-    splitter->setSizes({tree_width, settings_editor_width, view_width});
-    setCentralWidget(splitter);
+    // Every part can be resized by dragging the bars between them:
+    //   ┌──────────────┬─────────────────┬──────────────┐
+    //   │ Project tree │ Settings Editor │   3D view    │   panels_splitter (left to right)
+    //   ├──────────────┴─────────────────┴──────────────┤
+    //   │ Session Log                                   │   main_splitter (top to bottom)
+    //   └───────────────────────────────────────────────┘
 
-    // Session Log at the bottom: what was read from each file, step by step, and what happened
-    auto *log_dock = new QDockWidget(tr("Session Log"), this);
-    log_dock->setObjectName(QStringLiteral("session_log"));
-    log_dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
-    log_dock->setWidget(build_session_log_panel());
-    addDockWidget(Qt::BottomDockWidgetArea, log_dock);
-    resizeDocks({log_dock}, {log_panel_height}, Qt::Vertical);
+    panels_splitter->addWidget(build_project_tree());
+    panels_splitter->addWidget(build_settings_editor());
+    panels_splitter->addWidget(view);
+    panels_splitter->setStretchFactor(2, 1); // a bigger window gives its room to the 3D view
+
+    main_splitter->addWidget(panels_splitter);
+    main_splitter->addWidget(build_session_log_panel());
+    main_splitter->setStretchFactor(0, 1);
+
+    panels_splitter->widget(0)->setMinimumWidth(tree_minimum_width);
+    panels_splitter->widget(1)->setMinimumWidth(settings_editor_minimum_width);
+    view->setMinimumWidth(view_minimum_width);
+    panels_splitter->setMinimumHeight(top_minimum_height);
+    log_panel->setMinimumHeight(log_minimum_height);
+    setCentralWidget(main_splitter);
+
     show_log_action->setCheckable(true);
     show_log_action->setChecked(true);
-    connect(show_log_action, &QAction::toggled, log_dock, &QDockWidget::setVisible);
-    connect(log_dock, &QDockWidget::visibilityChanged, show_log_action, &QAction::setChecked);
+    connect(show_log_action, &QAction::toggled, log_panel, &QWidget::setVisible);
 
-    resize(tree_width + settings_editor_width + view_width, window_height + log_panel_height);
+    reset_layout();
 
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
@@ -279,6 +296,36 @@ void MainWindow::build_menus()
             });
     view_menu->addSeparator();
     show_log_action = view_menu->addAction(tr("Session &Log"));
+    QAction const *reset_layout_action = view_menu->addAction(tr("Reset &layout"));
+    connect(reset_layout_action, &QAction::triggered, this, &MainWindow::reset_layout);
+}
+
+void MainWindow::reset_layout()
+{
+    resize(tree_width + settings_editor_width + view_width, window_height + log_panel_height);
+    panels_splitter->setSizes({tree_width, settings_editor_width, view_width});
+    main_splitter->setSizes({window_height, log_panel_height});
+    show_log_action->setChecked(true);
+}
+
+void MainWindow::restore_layout()
+{
+    remember_layout = true;
+    const QSettings settings(settings_organization, settings_application);
+    restoreGeometry(settings.value(QStringLiteral("layout/window")).toByteArray());
+    panels_splitter->restoreState(settings.value(QStringLiteral("layout/panels")).toByteArray());
+    main_splitter->restoreState(settings.value(QStringLiteral("layout/main")).toByteArray());
+    show_log_action->setChecked(
+        settings.value(QStringLiteral("layout/session_log_shown"), true).toBool());
+}
+
+void MainWindow::save_layout() const
+{
+    QSettings settings(settings_organization, settings_application);
+    settings.setValue(QStringLiteral("layout/window"), saveGeometry());
+    settings.setValue(QStringLiteral("layout/panels"), panels_splitter->saveState());
+    settings.setValue(QStringLiteral("layout/main"), main_splitter->saveState());
+    settings.setValue(QStringLiteral("layout/session_log_shown"), show_log_action->isChecked());
 }
 
 QWidget *MainWindow::build_project_tree()
@@ -557,6 +604,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (confirm_discard_changes())
     {
+        if (remember_layout)
+        {
+            save_layout();
+        }
         session_log.event("Session ended");
         event->accept();
     }
@@ -975,7 +1026,10 @@ void MainWindow::show_error(const QString &message)
 
 QWidget *MainWindow::build_session_log_panel()
 {
-    log_view = new QPlainTextEdit(this);
+    log_panel = new QGroupBox(tr("Session Log"), this);
+    auto *layout = new QVBoxLayout(log_panel);
+    log_view = new QPlainTextEdit(log_panel);
+    layout->addWidget(log_view);
     log_view->setReadOnly(true);
     log_view->setLineWrapMode(QPlainTextEdit::NoWrap); // the columns stay aligned
     log_view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -987,7 +1041,7 @@ QWidget *MainWindow::build_session_log_panel()
             log_view->insertPlainText(QString::fromStdString(entry));
             log_view->ensureCursorVisible();
         });
-    return log_view;
+    return log_panel;
 }
 
 void MainWindow::start_session_log(bool write_file)

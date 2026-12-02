@@ -10,6 +10,8 @@ target_link_libraries(ppg_gui_core PUBLIC ppg_configuration)
 
 # The Qt application: ppg_gui [configuration_file.json]
 add_executable(ppg_gui WIN32
+  grip_splitter.cpp
+  grip_splitter.h
   main.cpp
   main_window.cpp
   main_window.h

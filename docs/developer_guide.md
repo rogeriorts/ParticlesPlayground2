@@ -467,18 +467,34 @@ layers, so that almost everything is tested without opening a window:
 | `ConfigurationDocument` (`ppg_gui_core`) | no | the configuration being edited, its file, the "unsaved changes" flag; new / open / save / save as; add, duplicate, remove and replace boxes with free names (`box`, `box 2`, `<name> copy`) | `test_configuration_document` |
 | `MainWindow` (`ppg_gui`) | yes | widgets only: shows the document and turns user actions into document edits | by hand |
 
-**Layout.** From left to right, in a `QSplitter`:
+**Layout.** Two `QSplitter`s, so every part is resized by dragging a bar:
 
 ```
 ┌──────────────┬────────────────────────┬──────────────────────────┐
-│ Project tree │ Settings Editor        │ 3D view                  │
-│  Project     │  (the settings of the  │  (QVTKOpenGLNativeWidget │
+│ Project tree │ Settings Editor        │ 3D view                  │  panels_splitter
+│  Project     │  (the settings of the  │  (QVTKOpenGLNativeWidget │  (horizontal)
 │  Regions     │   selected tree item)  │   + post processor)      │
 │    tank      │                        │                          │
-│    ...       │                        │                          │
 │  Domain      │                        │                          │
-└──────────────┴────────────────────────┴──────────────────────────┘
+├──────────────┴────────────────────────┴──────────────────────────┤
+│ Session Log                                                      │  main_splitter
+└──────────────────────────────────────────────────────────────────┘  (vertical)
 ```
+
+- Both splitters are `GripSplitter` (`grip_splitter.h`): its bars are a
+  `GripHandle`, 8 pixels wide, drawn darker than the window with a row of grip
+  dots, and blue while the mouse is over or drags them. The plain Qt bar is drawn
+  almost in the background color: users could not find it, and took the thin
+  frame lines of the panels for the bars. `setChildrenCollapsible(false)` and
+  minimum sizes (constants at the top of `main_window.cpp`) keep every part
+  visible. Extra room goes to the 3D view
+  (stretch factor) and to the top part rather than the log.
+- **Remembered layout.** `restore_layout()` (called by `main` in normal use)
+  reads the window geometry, both splitter states and whether the Session Log
+  is shown from `QSettings` (`HKEY_CURRENT_USER\Software\ParticlesPlayground2\ppg_gui`);
+  `closeEvent` saves them. The `--manual-screenshots` mode does not call it, so
+  the pictures always use the default layout. `reset_layout()` (View > Reset
+  layout) puts the defaults back.
 
 **The project tree standard.** The tree mirrors the configuration file:
 
@@ -577,8 +593,9 @@ can always be made again.
 ### The session log
 
 What the window did since it was opened, as readable text: the **Session Log**
-panel (a `QDockWidget` at the bottom with a read-only `QPlainTextEdit` in a
-fixed-width font, toggled by View > Session Log) and a log file per session in
+panel (a `QGroupBox` at the bottom of `main_splitter` with a read-only
+`QPlainTextEdit` in a fixed-width font, toggled by View > Session Log) and a log
+file per session in
 `%LOCALAPPDATA%\ParticlesPlayground2\logs\session_<date>_<time>.log`.
 
 ```

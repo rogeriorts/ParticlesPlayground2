@@ -57,6 +57,7 @@ int run(int argc, char **argv)
             return window.save_manual_screenshots(arguments.at(2)) ? 0 : 1;
         }
 
+        window.restore_layout(); // the sizes of the last session
         window.start_session_log(true);
         if (arguments.size() > 1)
         {

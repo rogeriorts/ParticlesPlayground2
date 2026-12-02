@@ -59,7 +59,7 @@ cd C:\repos\ParticlesPlayground2
 
 ![The window with the project tree, the Settings Editor and the 3D view](images/ui_project.png)
 
-The window has three parts, from left to right:
+The window has three parts side by side, and the Session Log below them:
 
 | Part | What it is |
 |---|---|
@@ -70,6 +70,14 @@ The window has three parts, from left to right:
 
 The **status bar** at the bottom says what happened, and, in red, why a change
 was not accepted.
+
+**Changing the size of the parts.** Drag the gray bars with a row of dots
+between the parts (they turn blue under the mouse, and the mouse pointer becomes
+a double arrow): between the project tree and the Settings Editor,
+between the Settings Editor and the 3D view, and above the Session Log. A part
+can be made small, but never disappears. The window remembers these sizes, the
+size of the window and whether the Session Log is shown, and opens the same way
+next time. **View > Reset layout** puts back the starting sizes.
 
 **How the project tree matches the file.** Each option at the top level of the
 configuration file is an item of the tree:
@@ -151,6 +159,7 @@ default values** while reading the file, so the option is always complete:
 | Edit > Delete box region | `Delete` (in the project tree) | delete the selected box region (also: right-click it) |
 | View > Reset camera | `Ctrl+R` | see all the box regions again from the starting angle |
 | View > Session Log | | show or hide the Session Log panel |
+| View > Reset layout | | back to the starting sizes of the parts, with the Session Log shown |
 
 The mouse controls of the 3D view are the same as in section 7.
 
@@ -206,9 +215,9 @@ written, one line each, with the time. For example, opening a file that has no
 
 The same text is saved in a log file, one per session, in
 `%LOCALAPPDATA%\ParticlesPlayground2\logs` (its full name is at the top of the
-log). Hide or show the panel with **View > Session Log**; you can also drag it
-to another side of the window. If a file cannot be opened, the message box says
-why and the Session Log shows up to which key it was read.
+log). Hide or show the panel with **View > Session Log**, and drag the bar
+above it to make it taller or shorter. If a file cannot be opened, the message
+box says why and the Session Log shows up to which key it was read.
 
 **About saved files.** The window writes the keys in a fixed order
 (`project_name`, `domain`, `box_regions`), indented, with each box in the form

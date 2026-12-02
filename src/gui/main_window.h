@@ -21,6 +21,7 @@ class QPlainTextEdit;
 class QPoint;
 class QRadioButton;
 class QSpinBox;
+class QSplitter;
 class QStackedWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -73,6 +74,12 @@ class MainWindow : public QMainWindow
     // session in %LOCALAPPDATA%\ParticlesPlayground2\logs. Call once, before opening a file.
     void start_session_log(bool write_file);
 
+    // The sizes of the parts of the window (window, project tree, Settings Editor, 3D view,
+    // Session Log) and whether the Session Log is shown are remembered from the last session.
+    // Call restore_layout() once, before showing the window; the layout is then saved when the
+    // window closes. Without it (the --manual-screenshots mode) the default layout is used.
+    void restore_layout();
+
   protected:
     void closeEvent(QCloseEvent *event) override;
 
@@ -85,6 +92,9 @@ class MainWindow : public QMainWindow
     QWidget *build_domain_page();
     QWidget *build_box_page();
     QWidget *build_session_log_panel();
+    // Back to the default sizes, with the Session Log shown (View > Reset layout)
+    void reset_layout();
+    void save_layout() const;
 
     // --- files ------------------------------------------------------------------
     void new_file();
@@ -128,6 +138,10 @@ class MainWindow : public QMainWindow
     ConfigurationDocument document;
     SessionLog session_log;
     QPlainTextEdit *log_view{nullptr};
+    QWidget *log_panel{nullptr};
+    QSplitter *panels_splitter{nullptr}; // project tree | Settings Editor | 3D view
+    QSplitter *main_splitter{nullptr};   // the panels above, the Session Log below
+    bool remember_layout{false};
     QAction *show_log_action{nullptr};
 
     QVTKOpenGLNativeWidget *view{nullptr};
