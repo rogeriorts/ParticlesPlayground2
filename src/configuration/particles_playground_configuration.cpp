@@ -30,6 +30,10 @@ constexpr const char *key_box_region = "box_region";
 // in "visualization_settings"; the settings that affect the simulation are next to it.
 constexpr const char *key_visualization_settings = "visualization_settings";
 constexpr const char *key_ruler_divisions = "ruler_divisions";
+constexpr const char *key_sources = "sources";
+constexpr const char *key_volumetric_sources = "volumetric_sources";
+constexpr const char *key_seed_point = "seed_point";
+constexpr const char *seed_point_center = "center"; // the value "seed_point": "center"
 
 std::string ruler_divisions_rule()
 {
@@ -135,6 +139,56 @@ std::string read_box_name(const json &j)
     return name_json.get<std::string>(); // emptiness is checked by add_box_region
 }
 
+// A volumetric source: { "name": ..., "box_region": ..., "seed_point": "center" or {x, y, z} }.
+// "seed_point" may be left out: the center. Whether the box exists and the seed point is inside
+// it is checked by add_volumetric_source.
+VolumetricSource read_volumetric_source(const json &j)
+{
+    if (!j.is_object())
+    {
+        throw std::runtime_error("a volumetric source is written between braces { ... }");
+    }
+    VolumetricSource source;
+    if (!j.contains(key_name))
+    {
+        throw std::runtime_error("the source has no \"name\"");
+    }
+    if (!j.at(key_name).is_string())
+    {
+        throw std::runtime_error("\"name\" must be text");
+    }
+    source.set_name(j.at(key_name).get<std::string>());
+
+    if (!j.contains(key_box_region))
+    {
+        throw std::runtime_error("\"box_region\" is missing");
+    }
+    if (!j.at(key_box_region).is_string())
+    {
+        throw std::runtime_error("\"box_region\" must be the name of a box in box_regions (text)");
+    }
+    source.set_box_region(j.at(key_box_region).get<std::string>());
+
+    if (j.contains(key_seed_point))
+    {
+        const json &seed = j.at(key_seed_point);
+        if (seed.is_string() && seed.get<std::string>() == seed_point_center)
+        {
+            source.set_seed_point_at_center();
+        }
+        else if (seed.is_object())
+        {
+            source.set_custom_seed_point(read_real3(seed));
+        }
+        else
+        {
+            throw std::runtime_error(
+                R"("seed_point" must be "center" or a point { "x": 0.0, "y": 0.0, "z": 0.0 })");
+        }
+    }
+    return source;
+}
+
 PlaygroundSmartBoxDefinition read_box(const json &j)
 {
     PlaygroundSmartBoxDefinition box;
@@ -158,6 +212,15 @@ PlaygroundSmartBoxDefinition read_box(const json &j)
         box.set_box_bounds(read_real3(j.at(key_lower_limit)), read_real3(j.at(key_upper_limit)));
     }
     return box;
+}
+
+// True when the point is inside the box or on its faces
+bool is_inside(const Real3 &point, const PlaygroundSmartBoxDefinition &box)
+{
+    const Real3 lower = box.get_box_lower_bounds();
+    const Real3 upper = box.get_box_upper_bounds();
+    return point.x >= lower.x && point.x <= upper.x && point.y >= lower.y && point.y <= upper.y &&
+           point.z >= lower.z && point.z <= upper.z;
 }
 
 // --- describing (for the read report) -----------------------------------------
@@ -430,6 +493,98 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
         {
             report.keys.push_back({0, key_domain, KeyStatus::not_in_file, "optional: no domain"});
         }
+
+        if (options.contains(key_sources))
+        {
+            const json &sources_json = options.at(key_sources);
+            if (!sources_json.is_object())
+            {
+                fail(0, key_sources,
+                     R"(sources: must be written as { "volumetric_sources": [ ... ] })");
+            }
+            report.keys.push_back({0, key_sources, KeyStatus::found, ""});
+            if (sources_json.contains(key_volumetric_sources))
+            {
+                const json &list = sources_json.at(key_volumetric_sources);
+                if (!list.is_array())
+                {
+                    fail(1, key_volumetric_sources,
+                         "sources: \"volumetric_sources\" must be a list: [ { ... }, { ... } ]");
+                }
+                report.keys.push_back({
+                    1,
+                    key_volumetric_sources,
+                    KeyStatus::found,
+                    std::to_string(list.size()) +
+                        (list.size() == 1 ? " volumetric source" : " volumetric sources"),
+                });
+                for (std::size_t i = 0; i < list.size(); ++i)
+                {
+                    const json &source_json = list.at(i);
+                    std::string label = "[" + std::to_string(i) + "]";
+                    if (source_json.is_object() && source_json.contains(key_name) &&
+                        source_json.at(key_name).is_string())
+                    {
+                        label += " " + source_json.at(key_name).get<std::string>();
+                    }
+                    try
+                    {
+                        configuration.add_volumetric_source(read_volumetric_source(source_json));
+                    }
+                    catch (const std::exception &e)
+                    {
+                        fail(2, label,
+                             "sources > volumetric_sources[" + std::to_string(i) +
+                                 "]: " + e.what());
+                    }
+                    const VolumetricSource &source = configuration.get_volumetric_sources().back();
+                    const std::string seed = describe_real3(configuration.get_seed_point(i));
+                    report.keys.push_back({2, label, KeyStatus::found, ""});
+                    report.keys.push_back({
+                        3,
+                        key_box_region,
+                        KeyStatus::found,
+                        "\"" + source.get_box_region() + "\"",
+                    });
+                    if (!source_json.contains(key_seed_point))
+                    {
+                        report.keys.push_back({
+                            3,
+                            key_seed_point,
+                            KeyStatus::not_in_file,
+                            "center of the box region " + seed + " (default)",
+                        });
+                    }
+                    else if (source.get_seed_point_mode() == SeedPointMode::center)
+                    {
+                        report.keys.push_back({
+                            3,
+                            key_seed_point,
+                            KeyStatus::found,
+                            "center of the box region " + seed,
+                        });
+                    }
+                    else
+                    {
+                        report.keys.push_back(
+                            {3, key_seed_point, KeyStatus::found, "custom point " + seed});
+                    }
+                }
+            }
+            else
+            {
+                report.keys.push_back({
+                    1,
+                    key_volumetric_sources,
+                    KeyStatus::not_in_file,
+                    "optional: no volumetric sources",
+                });
+            }
+        }
+        else
+        {
+            report.keys.push_back({0, key_sources, KeyStatus::not_in_file, "optional: no sources"});
+        }
         return configuration;
     }
     catch (const std::exception &e)
@@ -460,6 +615,28 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
             boxes.push_back(write_box(box));
         }
         j[key_box_regions] = std::move(boxes);
+    }
+    if (!volumetric_sources.empty())
+    {
+        ordered_json list = ordered_json::array();
+        for (const VolumetricSource &source : volumetric_sources)
+        {
+            ordered_json item;
+            item[key_name] = source.get_name();
+            item[key_box_region] = source.get_box_region();
+            if (source.get_seed_point_mode() == SeedPointMode::center)
+            {
+                item[key_seed_point] = seed_point_center;
+            }
+            else
+            {
+                item[key_seed_point] = write_real3(source.get_custom_seed_point());
+            }
+            list.push_back(std::move(item));
+        }
+        ordered_json sources;
+        sources[key_volumetric_sources] = std::move(list);
+        j[key_sources] = std::move(sources);
     }
 
     // Write a temporary file next to the target, then move it over the target.
@@ -545,8 +722,28 @@ void ParticlesPlaygroundConfiguration::insert_box_region(std::size_t position,
 void ParticlesPlaygroundConfiguration::replace_box_region(std::size_t index,
                                                           PlaygroundSmartBoxDefinition box)
 {
-    const std::string &old_name = box_regions.at(index).get_name(); // throws for a bad index
+    const std::string old_name = box_regions.at(index).get_name(); // throws for a bad index
     check_new_box(box, index);
+    // A custom seed point of a source of this box must stay inside the box
+    for (const VolumetricSource &source : volumetric_sources)
+    {
+        if (source.get_box_region() == old_name &&
+            source.get_seed_point_mode() == SeedPointMode::custom &&
+            !is_inside(source.get_custom_seed_point(), box))
+        {
+            throw std::runtime_error("the seed point of the volumetric source \"" +
+                                     source.get_name() + "\" would be outside the box \"" +
+                                     box.get_name() + "\": move the seed point first");
+        }
+    }
+    // Sources that use this box follow its new name
+    for (VolumetricSource &source : volumetric_sources)
+    {
+        if (source.get_box_region() == old_name)
+        {
+            source.set_box_region(box.get_name());
+        }
+    }
 
     const bool was_domain = has_domain() && old_name == domain_name;
     if (was_domain)
@@ -561,6 +758,16 @@ void ParticlesPlaygroundConfiguration::remove_box_region(std::size_t index)
     if (index >= box_regions.size())
     {
         throw std::out_of_range("box_regions has no box number " + std::to_string(index));
+    }
+    for (const VolumetricSource &source : volumetric_sources)
+    {
+        if (source.get_box_region() == box_regions.at(index).get_name())
+        {
+            throw std::runtime_error("the box \"" + box_regions.at(index).get_name() +
+                                     "\" is used by the volumetric source \"" + source.get_name() +
+                                     "\": choose another box for the source, or delete the "
+                                     "source first");
+        }
     }
     const auto position = box_regions.begin() + static_cast<std::ptrdiff_t>(index);
     if (has_domain() && position->get_name() == domain_name)
@@ -598,6 +805,94 @@ void ParticlesPlaygroundConfiguration::set_domain_ruler_divisions(int divisions)
     domain_ruler_divisions = divisions;
 }
 
+std::optional<std::size_t>
+ParticlesPlaygroundConfiguration::find_volumetric_source(const std::string &name) const
+{
+    const auto found =
+        std::find_if(volumetric_sources.begin(), volumetric_sources.end(),
+                     [&name](const VolumetricSource &source) { return source.get_name() == name; });
+    if (found == volumetric_sources.end())
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::distance(volumetric_sources.begin(), found));
+}
+
+void ParticlesPlaygroundConfiguration::check_new_source(
+    const VolumetricSource &source, std::optional<std::size_t> replaced_index) const
+{
+    if (source.get_name().empty())
+    {
+        throw std::runtime_error("\"name\" must not be empty");
+    }
+    const auto existing = find_volumetric_source(source.get_name());
+    if (existing.has_value() && existing != replaced_index)
+    {
+        throw std::runtime_error("the name \"" + source.get_name() +
+                                 "\" is already used by volumetric_sources[" +
+                                 std::to_string(existing.value()) + "]");
+    }
+    const auto box_index = find_box_region(source.get_box_region());
+    if (!box_index.has_value())
+    {
+        throw std::runtime_error(R"("box_region": there is no box named ")" +
+                                 source.get_box_region() + "\" in box_regions");
+    }
+    const PlaygroundSmartBoxDefinition &box = box_regions.at(*box_index);
+    if (source.get_seed_point_mode() == SeedPointMode::custom &&
+        !is_inside(source.get_custom_seed_point(), box))
+    {
+        throw std::runtime_error("\"seed_point\" " +
+                                 describe_real3(source.get_custom_seed_point()) +
+                                 " is outside its box region \"" + box.get_name() + "\" " +
+                                 describe_real3(box.get_box_lower_bounds()) + " to " +
+                                 describe_real3(box.get_box_upper_bounds()));
+    }
+}
+
+void ParticlesPlaygroundConfiguration::add_volumetric_source(VolumetricSource source)
+{
+    check_new_source(source, std::nullopt);
+    volumetric_sources.push_back(std::move(source));
+}
+
+void ParticlesPlaygroundConfiguration::replace_volumetric_source(std::size_t index,
+                                                                 VolumetricSource source)
+{
+    if (index >= volumetric_sources.size())
+    {
+        throw std::out_of_range("volumetric_sources has no source number " + std::to_string(index));
+    }
+    check_new_source(source, index);
+    volumetric_sources.at(index) = std::move(source);
+}
+
+void ParticlesPlaygroundConfiguration::remove_volumetric_source(std::size_t index)
+{
+    if (index >= volumetric_sources.size())
+    {
+        throw std::out_of_range("volumetric_sources has no source number " + std::to_string(index));
+    }
+    volumetric_sources.erase(volumetric_sources.begin() + static_cast<std::ptrdiff_t>(index));
+}
+
+Real3 ParticlesPlaygroundConfiguration::get_seed_point(std::size_t index) const
+{
+    const VolumetricSource &source = volumetric_sources.at(index);
+    if (source.get_seed_point_mode() == SeedPointMode::custom)
+    {
+        return source.get_custom_seed_point();
+    }
+    const auto box_index = find_box_region(source.get_box_region());
+    if (!box_index.has_value())
+    {
+        // cannot happen: the rules keep the box of every source in box_regions
+        throw std::logic_error("the box of the volumetric source \"" + source.get_name() +
+                               "\" is missing");
+    }
+    return box_regions.at(*box_index).get_box_center();
+}
+
 std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
 {
     return {
@@ -612,5 +907,8 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_box_region,
         key_visualization_settings,
         key_ruler_divisions,
+        key_sources,
+        key_volumetric_sources,
+        key_seed_point,
     };
 }

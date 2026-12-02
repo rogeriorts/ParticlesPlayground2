@@ -73,7 +73,7 @@ constexpr double spin_box_step = 0.1;
 
 // What a tree item stands for is stored in the item itself
 constexpr int node_role = Qt::UserRole;
-constexpr int box_index_role = Qt::UserRole + 1;
+constexpr int index_role = Qt::UserRole + 1;
 
 QString to_qstring(const std::string &text)
 {
@@ -125,11 +125,11 @@ void show_vector(const std::array<QDoubleSpinBox *, 3> &spin_boxes, const Real3 
 }
 
 QTreeWidgetItem *make_tree_item(QTreeWidgetItem *parent, const QString &text, TreeNode node,
-                                std::size_t box_index = 0)
+                                std::size_t index = 0)
 {
     auto *item = new QTreeWidgetItem(parent, {text});
     item->setData(0, node_role, static_cast<int>(node));
-    item->setData(0, box_index_role, static_cast<qulonglong>(box_index));
+    item->setData(0, index_role, static_cast<qulonglong>(index));
     return item;
 }
 
@@ -236,6 +236,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
+    sources_item->setExpanded(true);
     show_status(tr("New configuration. Right-click Regions to add a box region, or open a file "
                    "with File > Open."));
 }
@@ -279,11 +280,17 @@ void MainWindow::build_menus()
     duplicate_box_action->setShortcut(QKeySequence(tr("Ctrl+D")));
     connect(duplicate_box_action, &QAction::triggered, this, &MainWindow::on_duplicate_box);
 
+    edit_menu->addSeparator();
+    add_source_action = edit_menu->addAction(tr("Add &volumetric source"));
+    connect(add_source_action, &QAction::triggered, this, &MainWindow::on_add_source);
+
+    edit_menu->addSeparator();
+    // Its text says what it deletes: "Delete box region" or "Delete volumetric source"
     delete_box_action = edit_menu->addAction(tr("&Delete box region"));
     delete_box_action->setShortcut(QKeySequence::Delete);
     // Delete only acts in the project tree, so it never deletes a box while typing in a field
     delete_box_action->setShortcutContext(Qt::WidgetShortcut);
-    connect(delete_box_action, &QAction::triggered, this, &MainWindow::on_delete_box);
+    connect(delete_box_action, &QAction::triggered, this, &MainWindow::on_delete_selected);
 
     QMenu *view_menu = menuBar()->addMenu(tr("&View"));
     QAction *reset_view_action = view_menu->addAction(tr("&Reset camera"));
@@ -341,10 +348,12 @@ QWidget *MainWindow::build_project_tree()
     project_item = make_tree_item(nullptr, tr("Project"), TreeNode::project);
     regions_item = make_tree_item(nullptr, tr("Regions"), TreeNode::regions);
     domain_item = make_tree_item(nullptr, tr("Domain"), TreeNode::domain);
-    tree->addTopLevelItems({project_item, regions_item, domain_item});
+    sources_item = make_tree_item(nullptr, tr("Sources"), TreeNode::sources);
+    tree->addTopLevelItems({project_item, regions_item, domain_item, sources_item});
     project_item->setToolTip(0, tr("project_name"));
     regions_item->setToolTip(0, tr("box_regions: right-click to add a box region"));
     domain_item->setToolTip(0, tr("domain"));
+    sources_item->setToolTip(0, tr("sources: right-click to add a volumetric source"));
 
     connect(tree, &QTreeWidget::currentItemChanged, this, &MainWindow::on_tree_selection_changed);
     connect(tree, &QTreeWidget::customContextMenuRequested, this,
@@ -368,7 +377,8 @@ QWidget *MainWindow::build_settings_editor()
     project_page = build_project_page();
     domain_page = build_domain_page();
     box_page = build_box_page();
-    for (QWidget *page : {empty_page, project_page, domain_page, box_page})
+    source_page = build_source_page();
+    for (QWidget *page : {empty_page, project_page, domain_page, box_page, source_page})
     {
         settings_pages->addWidget(page);
     }
@@ -457,6 +467,52 @@ QWidget *MainWindow::build_box_page()
     return make_page(this, grid, nullptr);
 }
 
+QWidget *MainWindow::build_source_page()
+{
+    auto *grid = new QGridLayout();
+
+    grid->addWidget(new QLabel(tr("Name")), 0, 0);
+    source_name_edit = new QLineEdit();
+    source_name_edit->setToolTip(tr("name in the configuration file"));
+    grid->addWidget(source_name_edit, 0, 1, 1, 3);
+
+    grid->addWidget(new QLabel(tr("Box region")), 1, 0);
+    source_box_combo = new QComboBox();
+    source_box_combo->setToolTip(tr("box_region in the configuration file"));
+    grid->addWidget(source_box_combo, 1, 1, 1, 3);
+
+    grid->addWidget(new QLabel(tr("Seed point")), 2, 0);
+    seed_center_button = new QRadioButton(tr("Center of the box region"));
+    seed_custom_button = new QRadioButton(tr("Custom point"));
+    grid->addWidget(seed_center_button, 2, 1, 1, 3);
+    grid->addWidget(seed_custom_button, 3, 1, 1, 3);
+
+    grid->addWidget(new QLabel(tr("x")), 4, 1, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("y")), 4, 2, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("z")), 4, 3, Qt::AlignHCenter);
+    grid->addWidget(new QLabel(tr("Point")), 5, 0);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto column = static_cast<std::size_t>(axis);
+        seed_point.at(column) = make_coordinate_spin_box(nullptr);
+        seed_point.at(column)->setToolTip(tr("seed_point in the configuration file"));
+        grid->addWidget(seed_point.at(column), 5, axis + 1);
+        connect(seed_point.at(column), &QDoubleSpinBox::valueChanged, this,
+                &MainWindow::on_source_values_edited);
+    }
+    auto *help = new QLabel(tr("The seed point must be inside the box region. With \"Center of "
+                               "the box region\" it follows the box when the box moves."));
+    help->setWordWrap(true);
+    grid->addWidget(help, 6, 0, 1, 4);
+
+    connect(source_name_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_source_values_edited);
+    connect(source_box_combo, &QComboBox::currentIndexChanged, this,
+            &MainWindow::on_source_values_edited);
+    connect(seed_center_button, &QRadioButton::toggled, this, &MainWindow::on_source_values_edited);
+    return make_page(this, grid, nullptr);
+}
+
 // --- files -------------------------------------------------------------------------
 
 void MainWindow::new_file()
@@ -468,6 +524,7 @@ void MainWindow::new_file()
     document.new_document();
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
+    sources_item->setExpanded(true);
     show_status(tr("New configuration."));
     session_log.event("New configuration (untitled)");
 }
@@ -492,6 +549,7 @@ bool MainWindow::open_file(const QString &path)
     session_log.file_opened(report);
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
+    sources_item->setExpanded(true);
     if (document.get_added_defaults().empty())
     {
         show_status(tr("Opened %1").arg(path));
@@ -623,10 +681,16 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection)
 {
     const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
     const auto &boxes = configuration.get_box_regions();
-    if (selection.node == TreeNode::box && selection.box_index >= boxes.size())
+    if (selection.node == TreeNode::box && selection.index >= boxes.size())
     {
         selection = boxes.empty() ? TreeSelection{TreeNode::regions}
                                   : TreeSelection{TreeNode::box, boxes.size() - 1};
+    }
+    const auto &sources = configuration.get_volumetric_sources();
+    if (selection.node == TreeNode::source && selection.index >= sources.size())
+    {
+        selection = sources.empty() ? TreeSelection{TreeNode::sources}
+                                    : TreeSelection{TreeNode::source, sources.size() - 1};
     }
 
     refreshing = true;
@@ -640,16 +704,19 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection)
         make_tree_item(regions_item, to_qstring(name) + (is_domain ? tr("  (domain)") : QString()),
                        TreeNode::box, index);
     }
+    qDeleteAll(sources_item->takeChildren());
+    for (std::size_t index = 0; index < sources.size(); ++index)
+    {
+        make_tree_item(sources_item, to_qstring(sources.at(index).get_name()), TreeNode::source,
+                       index);
+    }
     tree->setCurrentItem(tree_item(selection));
     refreshing = false;
 
     refresh_settings_editor();
 
     post_processor->set_configuration(configuration, camera);
-    const TreeSelection shown = current_selection();
-    post_processor->set_highlighted_box(
-        shown.node == TreeNode::box ? std::optional<std::size_t>{shown.box_index} : std::nullopt);
-    view->renderWindow()->Render();
+    show_selection_in_3d(current_selection());
     update_title();
     update_actions();
 }
@@ -686,12 +753,18 @@ void MainWindow::refresh_settings_editor()
     }
     case TreeNode::box:
         settings_title->setText(tr("Box region"));
-        refresh_box_page(selection.box_index);
+        refresh_box_page(selection.index);
         settings_pages->setCurrentWidget(box_page);
         break;
+    case TreeNode::source:
+        settings_title->setText(tr("Volumetric source"));
+        refresh_source_page(selection.index);
+        settings_pages->setCurrentWidget(source_page);
+        break;
     case TreeNode::regions:
+    case TreeNode::sources:
     case TreeNode::none:
-        // Regions has no settings of its own: its box regions are its children in the tree
+        // Regions and Sources have no settings of their own: their entries are their children
         settings_title->clear();
         settings_pages->setCurrentWidget(empty_page);
         break;
@@ -722,6 +795,49 @@ void MainWindow::refresh_box_page(std::size_t box_index)
     }
 }
 
+void MainWindow::refresh_source_page(std::size_t source_index)
+{
+    const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
+    const VolumetricSource &source = configuration.get_volumetric_sources().at(source_index);
+    source_name_edit->setText(to_qstring(source.get_name()));
+    source_box_combo->clear();
+    for (const PlaygroundSmartBoxDefinition &box : configuration.get_box_regions())
+    {
+        source_box_combo->addItem(to_qstring(box.get_name()));
+    }
+    source_box_combo->setCurrentText(to_qstring(source.get_box_region()));
+    const bool custom = source.get_seed_point_mode() == SeedPointMode::custom;
+    seed_custom_button->setChecked(custom);
+    seed_center_button->setChecked(!custom);
+    // The point in use: the center of the box (grayed, it follows the box) or the custom point
+    show_vector(seed_point, configuration.get_seed_point(source_index));
+    for (QDoubleSpinBox *spin_box : seed_point)
+    {
+        spin_box->setEnabled(custom);
+    }
+}
+
+void MainWindow::show_selection_in_3d(const TreeSelection &selection)
+{
+    const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
+    std::optional<std::size_t> box;
+    std::optional<Real3> marker;
+    if (selection.node == TreeNode::box)
+    {
+        box = selection.index;
+    }
+    else if (selection.node == TreeNode::source &&
+             selection.index < configuration.get_volumetric_sources().size())
+    {
+        box = configuration.find_box_region(
+            configuration.get_volumetric_sources().at(selection.index).get_box_region());
+        marker = configuration.get_seed_point(selection.index);
+    }
+    post_processor->set_highlighted_box(box);
+    post_processor->set_marker(marker);
+    view->renderWindow()->Render();
+}
+
 void MainWindow::update_title()
 {
     setWindowTitle(to_qstring(document.display_name()) +
@@ -731,9 +847,11 @@ void MainWindow::update_title()
 
 void MainWindow::update_actions()
 {
-    const bool box_selected = current_selection().node == TreeNode::box;
-    duplicate_box_action->setEnabled(box_selected);
-    delete_box_action->setEnabled(box_selected);
+    const TreeNode node = current_selection().node;
+    duplicate_box_action->setEnabled(node == TreeNode::box);
+    delete_box_action->setEnabled(node == TreeNode::box || node == TreeNode::source);
+    delete_box_action->setText(node == TreeNode::source ? tr("&Delete volumetric source")
+                                                        : tr("&Delete box region"));
 }
 
 TreeSelection MainWindow::current_selection() const
@@ -745,7 +863,7 @@ TreeSelection MainWindow::current_selection() const
     }
     return {
         static_cast<TreeNode>(item->data(0, node_role).toInt()),
-        static_cast<std::size_t>(item->data(0, box_index_role).toULongLong()),
+        static_cast<std::size_t>(item->data(0, index_role).toULongLong()),
     };
 }
 
@@ -760,7 +878,11 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
     case TreeNode::domain:
         return domain_item;
     case TreeNode::box:
-        return regions_item->child(static_cast<int>(selection.box_index));
+        return regions_item->child(static_cast<int>(selection.index));
+    case TreeNode::sources:
+        return sources_item;
+    case TreeNode::source:
+        return sources_item->child(static_cast<int>(selection.index));
     case TreeNode::none:
         break;
     }
@@ -793,11 +915,7 @@ void MainWindow::on_tree_selection_changed()
         return;
     }
     refresh_settings_editor();
-    const TreeSelection selection = current_selection();
-    post_processor->set_highlighted_box(selection.node == TreeNode::box
-                                            ? std::optional<std::size_t>{selection.box_index}
-                                            : std::nullopt);
-    view->renderWindow()->Render();
+    show_selection_in_3d(current_selection());
     update_actions();
 }
 
@@ -826,6 +944,14 @@ void MainWindow::fill_tree_menu(QMenu &menu, TreeNode node) const
     if (node == TreeNode::box)
     {
         menu.addAction(duplicate_box_action);
+        menu.addAction(delete_box_action);
+    }
+    if (node == TreeNode::sources || node == TreeNode::source)
+    {
+        menu.addAction(add_source_action);
+    }
+    if (node == TreeNode::source)
+    {
         menu.addAction(delete_box_action);
     }
 }
@@ -877,6 +1003,14 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
     }
     saved = save({TreeNode::domain}, QStringLiteral("ui_domain.png"), false) && saved;
     saved = save({TreeNode::regions}, QStringLiteral("ui_add_box_region.png"), true) && saved;
+    update_actions(); // the menu shows the texts of the selected item
+    saved =
+        save({TreeNode::sources}, QStringLiteral("ui_add_volumetric_source.png"), true) && saved;
+    if (!configuration.get_volumetric_sources().empty())
+    {
+        saved =
+            save({TreeNode::source, 0}, QStringLiteral("ui_volumetric_source.png"), false) && saved;
+    }
     return saved;
 }
 
@@ -938,13 +1072,12 @@ void MainWindow::on_duplicate_box()
     const TreeSelection selection = current_selection();
     if (selection.node == TreeNode::box)
     {
-        try_edit(
-            [this, &selection]
-            { return TreeSelection{TreeNode::box, document.duplicate_box(selection.box_index)}; });
+        try_edit([this, &selection]
+                 { return TreeSelection{TreeNode::box, document.duplicate_box(selection.index)}; });
     }
 }
 
-void MainWindow::on_delete_box()
+void MainWindow::on_delete_selected()
 {
     const TreeSelection selection = current_selection();
     if (selection.node == TreeNode::box)
@@ -952,10 +1085,52 @@ void MainWindow::on_delete_box()
         try_edit(
             [this, &selection]
             {
-                document.remove_box(selection.box_index);
+                document.remove_box(selection.index);
                 return selection; // the next box takes its place (or the last one, or Regions)
             });
     }
+    else if (selection.node == TreeNode::source)
+    {
+        try_edit(
+            [this, &selection]
+            {
+                document.remove_volumetric_source(selection.index);
+                return selection; // the next source takes its place (or the last, or Sources)
+            });
+    }
+}
+
+void MainWindow::on_add_source()
+{
+    try_edit([this] { return TreeSelection{TreeNode::source, document.add_volumetric_source()}; });
+    sources_item->setExpanded(true); // show the new source
+}
+
+void MainWindow::on_source_values_edited()
+{
+    const TreeSelection selection = current_selection();
+    if (refreshing || selection.node != TreeNode::source)
+    {
+        return;
+    }
+    VolumetricSource source;
+    source.set_name(source_name_edit->text().toStdString());
+    source.set_box_region(source_box_combo->currentText().toStdString());
+    if (seed_custom_button->isChecked())
+    {
+        // Switching from the center: the custom point starts at the center, which is inside
+        source.set_custom_seed_point(read_vector(seed_point));
+    }
+    else
+    {
+        source.set_seed_point_at_center();
+    }
+    try_edit(
+        [this, &selection, &source]
+        {
+            document.replace_volumetric_source(selection.index, source);
+            return selection;
+        });
 }
 
 void MainWindow::on_box_values_edited()
@@ -980,7 +1155,7 @@ void MainWindow::on_box_values_edited()
             {
                 box.set_box_bounds(first, second);
             }
-            document.replace_box(selection.box_index, box);
+            document.replace_box(selection.index, box);
             return selection;
         });
 }
@@ -994,7 +1169,7 @@ void MainWindow::on_box_mode_changed()
     }
     // The same box, described the other way: the numbers in the fields change, the box does not.
     PlaygroundSmartBoxDefinition box =
-        document.get_configuration().get_box_regions().at(selection.box_index);
+        document.get_configuration().get_box_regions().at(selection.index);
     if (center_mode_button->isChecked())
     {
         box.set_center_and_dimensions(box.get_box_center(), box.get_box_dimensions());
@@ -1006,7 +1181,7 @@ void MainWindow::on_box_mode_changed()
     try_edit(
         [this, &selection, &box]
         {
-            document.replace_box(selection.box_index, box);
+            document.replace_box(selection.index, box);
             return selection;
         });
 }

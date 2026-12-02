@@ -41,6 +41,7 @@ find_package(VTK CONFIG REQUIRED COMPONENTS
   IOImage
   GUISupportQt
   RenderingFreeType # text in the 3D view (ruler labels)
+  FiltersSources    # the sphere of the point marker (seed point of a volumetric source)
 )
 
 # Every executable that links VTK must call this, so VTK registers its OpenGL render window

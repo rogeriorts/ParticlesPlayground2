@@ -12,6 +12,7 @@
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCamera.h>
 #include <vtkCommand.h>
+#include <vtkSphereSource.h>
 #include <vtkMath.h>
 #include <vtkTextProperty.h>
 #include <vtkTextRenderer.h>
@@ -170,6 +171,7 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
 {
     renderer->RemoveAllViewProps();
     highlight_actor = nullptr;
+    marker_actor = nullptr;
     ruler_texts.clear();
 
     const auto &boxes = solver.get_box_regions();
@@ -201,6 +203,7 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
         build_ruler();
     }
     build_highlight();
+    build_marker();
 
     if (camera == CameraUpdate::reset)
     {
@@ -291,6 +294,58 @@ void ParticlesPlaygroundPostProcessor::set_highlighted_box(std::optional<std::si
     {
         build_scene(CameraUpdate::keep); // the highlighted box is drawn only while highlighted
     }
+}
+
+void ParticlesPlaygroundPostProcessor::set_marker(std::optional<Real3> point)
+{
+    marker_point = point;
+    build_marker();
+}
+
+void ParticlesPlaygroundPostProcessor::build_marker()
+{
+    if (marker_actor != nullptr)
+    {
+        renderer->RemoveActor(marker_actor);
+        marker_actor = nullptr;
+    }
+    const auto &boxes = solver.get_box_regions();
+    if (!marker_point.has_value() || boxes.empty())
+    {
+        return;
+    }
+    // The size of the scene: the largest dimension of the box that holds all the box regions
+    Real3 lower = boxes.front().get_box_lower_bounds();
+    Real3 upper = boxes.front().get_box_upper_bounds();
+    for (const PlaygroundSmartBoxDefinition &box : boxes)
+    {
+        const Real3 box_lower = box.get_box_lower_bounds();
+        const Real3 box_upper = box.get_box_upper_bounds();
+        lower = {
+            std::min(lower.x, box_lower.x),
+            std::min(lower.y, box_lower.y),
+            std::min(lower.z, box_lower.z),
+        };
+        upper = {
+            std::max(upper.x, box_upper.x),
+            std::max(upper.y, box_upper.y),
+            std::max(upper.z, box_upper.z),
+        };
+    }
+    const double size = std::max({upper.x - lower.x, upper.y - lower.y, upper.z - lower.z});
+
+    auto const sphere = vtkSmartPointer<vtkSphereSource>::New();
+    sphere->SetCenter(marker_point->x, marker_point->y, marker_point->z);
+    sphere->SetRadius(marker_size_fraction * size);
+    sphere->SetThetaResolution(24);
+    sphere->SetPhiResolution(24);
+    auto const mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+    mapper->SetInputConnection(sphere->GetOutputPort());
+    marker_actor = vtkSmartPointer<vtkActor>::New();
+    marker_actor->SetMapper(mapper);
+    marker_actor->GetProperty()->SetColor(highlight_color.at(0), highlight_color.at(1),
+                                          highlight_color.at(2));
+    renderer->AddActor(marker_actor);
 }
 
 void ParticlesPlaygroundPostProcessor::set_box_visibility(BoxVisibility visibility)

@@ -163,7 +163,8 @@ through it:
                                                  │          set_project_name, add_box_region,
                                                  │          replace_box_region, remove_box_region,
                                                  │          set_domain_name,
-                                                 │          set_domain_ruler_divisions
+                                                 │          set_domain_ruler_divisions,
+                                                 │          add/replace/remove_volumetric_source
                                                  ▼
                        ParticlesPlaygroundSolver::set_configuration / PostProcessor::set_configuration
 ```
@@ -176,17 +177,25 @@ through it:
 - the domain is empty (no domain) or the name of an existing box;
 - the ruler of the domain has from 1 to `max_ruler_divisions` (100) divisions
   (default `default_ruler_divisions`, 10). The value is kept when the domain is
-  removed, and written only when there is a domain.
+  removed, and written only when there is a domain;
+- every volumetric source has a non-empty name, unique among the sources, the
+  name of an existing box region, and (when its seed point is custom) a seed
+  point inside that box region (`is_inside`, faces included).
 
-Editing keeps references consistent: renaming the domain box with
-`replace_box_region` moves the domain to the new name, and removing the domain
-box removes the domain. `read_file` builds the configuration *with these same
+Editing keeps references consistent: renaming a box with `replace_box_region`
+moves the domain and the volumetric sources that use it to the new name, and
+removing the domain box removes the domain. Two edits are **refused** instead,
+because there is no sensible automatic fix: removing a box that a volumetric
+source uses, and moving or resizing a box so that a custom seed point of one of
+its sources would be outside it. The messages say which source is in the way. `read_file` builds the configuration *with these same
 methods*, so a file and an edit are checked by exactly the same code.
 
 **Writing.** `write_file` writes the keys in a fixed order (`project_name`,
-`domain`, `box_regions`; inside a box `name` first; inside the domain
-`box_region` then `visualization_settings` with `ruler_divisions`, always
-written), indented by 4 spaces, using
+`domain`, `box_regions`, `sources`; inside a box `name` first; inside the
+domain `box_region` then `visualization_settings` with `ruler_divisions`,
+always written; each volumetric source `name`, `box_region`, `seed_point`,
+written `"center"` or as a point; `sources` only when there is a source),
+indented by 4 spaces, using
 `nlohmann::ordered_json`. Each box is written in the form it was defined in:
 `PlaygroundSmartBoxDefinition::get_definition_mode()` remembers whether the last
 setter was `set_center_and_dimensions` or `set_box_bounds`. Numbers are written
@@ -208,6 +217,12 @@ failed save never leaves a half-written configuration file.
   `set_box_bounds(lower, upper)`, and always keeps center, dimensions, lower
   and upper bounds consistent. Both setters throw `std::runtime_error` for
   non-positive sizes.
+- **`VolumetricSource`** (`volumetric_source.h`) is a name, the **name** of its
+  box region (like the domain, a name and not an index or a pointer, so it never
+  dangles), and a seed point: `SeedPointMode::center` (the center of the box,
+  it follows the box) or `SeedPointMode::custom` with a point.
+  `ParticlesPlaygroundConfiguration::get_seed_point(i)` gives the point in use.
+  The rules that need the boxes are checked by the configuration.
 
 In json a `Real3` is an object `{"x": .., "y": .., "z": ..}`. A box region has
 a required `name` and uses `center` + `dimensions`, or `lower_limit` +
@@ -500,16 +515,18 @@ layers, so that almost everything is tested without opening a window:
 
 | In the configuration file | In the window |
 |---|---|
-| a **top-level key** | a **top-level tree item** (`project_name` → Project, `box_regions` → Regions, `domain` → Domain) |
-| a **list** inside it (each box of `box_regions`) | **children** of that tree item, added and removed with the right-click menu (and the Edit menu) |
+| a **top-level key** | a **top-level tree item** (`project_name` → Project, `box_regions` → Regions, `domain` → Domain, `sources` → Sources) |
+| a **list** inside it (each box of `box_regions`, each source of `sources` > `volumetric_sources`) | **children** of that tree item, added and removed with the right-click menu (and the Edit menu) |
 | a **value** (`project_name`, a box's `name`, `center`, ..., `domain`) | a **setting** in the Settings Editor, shown when its tree item is selected |
 
-An item that only holds a list (Regions) has no settings of its own: selecting
-it shows an empty Settings Editor. Regions is expanded by default. The tree
-items are a `TreeNode` (`none`, `project`, `regions`, `domain`, `box`) stored in
-each `QTreeWidgetItem` (`Qt::UserRole`, plus the box index); `current_selection()`
-reads it back as a `TreeSelection`. The Settings Editor is a `QStackedWidget`
-with one page per kind of item (empty, project, domain, box);
+An item that only holds a list (Regions, Sources) has no settings of its own:
+selecting it shows an empty Settings Editor. Regions and Sources are expanded
+by default. The tree items are a `TreeNode` (`none`, `project`, `regions`,
+`domain`, `box`, `sources`, `source`) stored in each `QTreeWidgetItem`
+(`Qt::UserRole`, plus the index of the box or source); `current_selection()`
+reads it back as a `TreeSelection` (`node`, `index`). The Settings Editor is a
+`QStackedWidget` with one page per kind of item (empty, project, domain, box,
+source);
 `refresh_settings_editor()` picks and fills the page. When you add an option,
 follow the same standard: a new page (and maybe a new `TreeNode`), filled in
 `refresh_settings_editor()`.
@@ -533,7 +550,13 @@ in `ppg_postprocessor.exe`. The window sets
 the selected box region are drawn. Edits rebuild the scene with
 `CameraUpdate::keep` (the view does not jump); opening a file uses
 `CameraUpdate::reset`. The selected box is drawn with `set_highlighted_box`
-(thick red edges, drawn in front of the black ones). Each page of the Settings
+(thick red edges, drawn in front of the black ones). A selected volumetric
+source shows its box region the same way, and its seed point with
+`ParticlesPlaygroundPostProcessor::set_marker` (a small sphere in the highlight
+color, `marker_size_fraction` of the size of the scene; it needs the VTK module
+`FiltersSources`); `show_selection_in_3d()` does both. The Delete action is
+shared: its text and what it deletes follow the selection (box region or
+volumetric source). Each page of the Settings
 Editor has two `QGroupBox`es, **Simulation Settings** and **Visualization
 Settings** (see the project standard above). The Domain page has the box region
 list in the first and a `QSpinBox` for the ruler divisions in the second (1 to

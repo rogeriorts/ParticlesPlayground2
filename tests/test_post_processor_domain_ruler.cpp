@@ -387,3 +387,40 @@ TEST_CASE("the camera starts with every box in view, also the boxes that are not
     post_processor.get_renderer()->GetActiveCamera()->GetFocalPoint(focal_point.data());
     CHECK(focal_point.at(0) > 5.0);
 }
+
+// --- the point marker (seed point of the selected volumetric source) -------------------------
+
+TEST_CASE("a point can be marked with a small sphere, kept when the scene is rebuilt")
+{
+    ParticlesPlaygroundPostProcessor post_processor;
+    post_processor.set_configuration(tank_configuration(4));
+    const std::size_t without = actors_of(post_processor.get_renderer()).size();
+
+    post_processor.set_marker(Real3{1.0, 0.5, 0.25});
+    REQUIRE(actors_of(post_processor.get_renderer()).size() == without + 1);
+    vtkActor *marker = actors_of(post_processor.get_renderer()).back();
+
+    // centered on the point, radius = marker_size_fraction * 4 (the largest dimension)
+    std::array<double, 6> bounds{};
+    marker->GetBounds(bounds.data());
+    const double radius = ParticlesPlaygroundPostProcessor::marker_size_fraction * 4.0;
+    CHECK((bounds.at(0) + bounds.at(1)) / 2 == Approx(1.0));
+    CHECK((bounds.at(2) + bounds.at(3)) / 2 == Approx(0.5));
+    CHECK((bounds.at(4) + bounds.at(5)) / 2 == Approx(0.25));
+    CHECK(bounds.at(1) - bounds.at(0) == Approx(2 * radius).epsilon(0.01));
+    std::array<double, 3> color{};
+    marker->GetProperty()->GetColor(color.data());
+    CHECK(color == ParticlesPlaygroundPostProcessor::highlight_color);
+
+    SECTION("kept when the scene is rebuilt")
+    {
+        post_processor.set_configuration(tank_configuration(4), CameraUpdate::keep);
+        CHECK(actors_of(post_processor.get_renderer()).size() == without + 1);
+        CHECK(post_processor.get_marker().has_value());
+    }
+    SECTION("cleared")
+    {
+        post_processor.set_marker(std::nullopt);
+        CHECK(actors_of(post_processor.get_renderer()).size() == without);
+    }
+}

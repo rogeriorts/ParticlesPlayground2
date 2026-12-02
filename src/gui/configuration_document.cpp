@@ -1,6 +1,8 @@
 #include <gui/configuration_document.h>
 
+#include <algorithm>
 #include <stdexcept>
+
 #include <utility>
 
 ConfigurationDocument::ConfigurationDocument()
@@ -126,6 +128,67 @@ void ConfigurationDocument::set_domain_ruler_divisions(int divisions)
     }
     configuration.set_domain_ruler_divisions(divisions);
     modified = true;
+}
+
+std::size_t ConfigurationDocument::add_volumetric_source()
+{
+    const auto &boxes = configuration.get_box_regions();
+    if (boxes.empty())
+    {
+        throw std::runtime_error("a volumetric source needs a box region: add one first "
+                                 "(right-click Regions)");
+    }
+    // The first box region that is not the domain (the domain holds everything), else the domain
+    const auto not_domain =
+        std::find_if(boxes.begin(), boxes.end(), [this](const PlaygroundSmartBoxDefinition &box)
+                     { return box.get_name() != configuration.get_domain_name(); });
+    VolumetricSource source;
+    source.set_name(free_source_name("source"));
+    source.set_box_region(not_domain != boxes.end() ? not_domain->get_name()
+                                                    : boxes.front().get_name());
+    source.set_seed_point_at_center();
+    configuration.add_volumetric_source(std::move(source));
+    modified = true;
+    return configuration.get_volumetric_sources().size() - 1;
+}
+
+void ConfigurationDocument::replace_volumetric_source(std::size_t index, VolumetricSource source)
+{
+    const VolumetricSource &current = configuration.get_volumetric_sources().at(index);
+    const Real3 a = source.get_custom_seed_point();
+    const Real3 b = current.get_custom_seed_point();
+    const bool same_seed = source.get_seed_point_mode() == current.get_seed_point_mode() &&
+                           (source.get_seed_point_mode() == SeedPointMode::center ||
+                            (a.x == b.x && a.y == b.y && a.z == b.z));
+    if (source.get_name() == current.get_name() &&
+        source.get_box_region() == current.get_box_region() && same_seed)
+    {
+        return; // nothing changed
+    }
+    configuration.replace_volumetric_source(index, std::move(source));
+    modified = true;
+}
+
+void ConfigurationDocument::remove_volumetric_source(std::size_t index)
+{
+    configuration.remove_volumetric_source(index);
+    modified = true;
+}
+
+std::string ConfigurationDocument::free_source_name(const std::string &base) const
+{
+    if (!configuration.find_volumetric_source(base).has_value())
+    {
+        return base;
+    }
+    for (int number = 2;; ++number)
+    {
+        std::string candidate = base + " " + std::to_string(number);
+        if (!configuration.find_volumetric_source(candidate).has_value())
+        {
+            return candidate;
+        }
+    }
 }
 
 std::string ConfigurationDocument::free_box_name(const std::string &base) const

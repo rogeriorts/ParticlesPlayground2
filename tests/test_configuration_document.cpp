@@ -5,6 +5,7 @@
 
 // this include must be the last one
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 // PPG_TEST_DATA_DIR (tests/test_configuration_document/) is set by tests/CMakeLists.txt
 
@@ -217,5 +218,42 @@ TEST_CASE("opening a file without its visualization settings adds them and marks
     {
         document.new_document();
         CHECK(document.get_added_defaults().empty());
+    }
+}
+
+TEST_CASE("a new volumetric source gets a free name and a box region that is not the domain")
+{
+    ConfigurationDocument document;
+
+    SECTION("without box regions it is refused")
+    {
+        CHECK_THROWS_WITH(document.add_volumetric_source(),
+                          Catch::Matchers::ContainsSubstring("needs a box region"));
+        CHECK(!document.is_modified());
+    }
+    SECTION("with box regions")
+    {
+        document.open(dam_break_file()); // tank (domain), water column, obstacle
+        CHECK(document.add_volumetric_source() == 0);
+        CHECK(document.add_volumetric_source() == 1);
+        const auto &sources = document.get_configuration().get_volumetric_sources();
+        CHECK(sources.at(0).get_name() == "source");
+        CHECK(sources.at(1).get_name() == "source 2");
+        CHECK(sources.at(0).get_box_region() == "water column");
+        CHECK(sources.at(0).get_seed_point_mode() == SeedPointMode::center);
+        CHECK(document.is_modified());
+
+        // replacing with the same source is not a change
+        document.save_as(fs::temp_directory_path() / "ppg2_document_sources.json");
+        document.replace_volumetric_source(0, sources.at(0));
+        CHECK(!document.is_modified());
+
+        VolumetricSource moved = sources.at(0);
+        moved.set_custom_seed_point({0.1, 0.1, 0.1});
+        document.replace_volumetric_source(0, moved);
+        CHECK(document.is_modified());
+
+        document.remove_volumetric_source(1);
+        CHECK(document.get_configuration().get_volumetric_sources().size() == 1);
     }
 }

@@ -72,8 +72,18 @@ class ConfigurationDocument
     void set_domain_name(std::string name);
     void set_domain_ruler_divisions(int divisions);
 
+    // Adds a volumetric source with a free name ("source", "source 2", ...), in the first box
+    // region that is not the domain (or the domain if it is the only box), with its seed point
+    // at the center; returns its index. Throws std::runtime_error if there are no box regions.
+    std::size_t add_volumetric_source();
+    // Does nothing if the source is the same as the current one.
+    void replace_volumetric_source(std::size_t index, VolumetricSource source);
+    void remove_volumetric_source(std::size_t index);
+
     // First name of the form "<base>", "<base> 2", "<base> 3", ... that no box uses.
     [[nodiscard]] std::string free_box_name(const std::string &base) const;
+    // Same, for the names of the volumetric sources.
+    [[nodiscard]] std::string free_source_name(const std::string &base) const;
 
   private:
     ParticlesPlaygroundConfiguration configuration;

@@ -1,0 +1,33 @@
+{
+    "project_name": "sources",
+    "box_regions": [
+        {
+            "name": "tank",
+            "lower_limit": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "upper_limit": { "x": 2.0, "y": 1.0, "z": 1.0 }
+        },
+        {
+            "name": "water column",
+            "lower_limit": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "upper_limit": { "x": 0.4, "y": 0.4, "z": 0.4 }
+        }
+    ],
+    "sources": {
+        "volumetric_sources": [
+            {
+                "name": "water",
+                "box_region": "water column",
+                "seed_point": "center"
+            },
+            {
+                "name": "jet",
+                "box_region": "tank",
+                "seed_point": { "x": 1.5, "y": 0.5, "z": 0.5 }
+            },
+            {
+                "name": "no seed given",
+                "box_region": "tank"
+            }
+        ]
+    }
+}

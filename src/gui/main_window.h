@@ -28,8 +28,9 @@ class QTreeWidgetItem;
 class QVTKOpenGLNativeWidget;
 
 // The items of the project tree. Each top-level key of the configuration file is one top-level
-// item (Project for project_name, Regions for box_regions, Domain for domain); a list in the file
-// shows its entries as children (one Box item per box region).
+// item (Project for project_name, Regions for box_regions, Domain for domain, Sources for
+// sources); a list in the file shows its entries as children (one Box item per box region, one
+// Source item per volumetric source).
 enum class TreeNode : std::uint8_t
 {
     none,
@@ -37,13 +38,16 @@ enum class TreeNode : std::uint8_t
     regions,
     domain,
     box,
+    sources,
+    source,
 };
 
-// What is selected in the project tree. box_index is used only when node is TreeNode::box.
+// What is selected in the project tree. index is the box (TreeNode::box) or the volumetric
+// source (TreeNode::source); it is not used for the other items.
 struct TreeSelection
 {
     TreeNode node{TreeNode::none};
-    std::size_t box_index{0};
+    std::size_t index{0};
 };
 
 // The ParticlesPlayground2 window, from left to right: the project tree, the Settings Editor
@@ -64,7 +68,8 @@ class MainWindow : public QMainWindow
     bool open_file(const QString &path);
 
     // Saves the pictures of the window used in the user manual into `folder` (ui_project.png,
-    // ui_box_region.png, ui_domain.png, ui_add_box_region.png), selecting the tree items from
+    // ui_box_region.png, ui_domain.png, ui_add_box_region.png, ui_add_volumetric_source.png,
+    // ui_volumetric_source.png), selecting the tree items from
     // the code. The window draws itself into the images: no mouse, keyboard or screen capture
     // is used, so other windows can never end up in them. Returns false if a file cannot be
     // written.
@@ -91,6 +96,7 @@ class MainWindow : public QMainWindow
     QWidget *build_project_page();
     QWidget *build_domain_page();
     QWidget *build_box_page();
+    QWidget *build_source_page();
     QWidget *build_session_log_panel();
     // Back to the default sizes, with the Session Log shown (View > Reset layout)
     void reset_layout();
@@ -110,6 +116,10 @@ class MainWindow : public QMainWindow
     void refresh(CameraUpdate camera, TreeSelection selection);
     void refresh_settings_editor();
     void refresh_box_page(std::size_t box_index);
+    void refresh_source_page(std::size_t source_index);
+    // Shows the selection in the 3D view: a selected box region, or the box region and the seed
+    // point of a selected volumetric source.
+    void show_selection_in_3d(const TreeSelection &selection);
     void update_title();
     void update_actions();
     [[nodiscard]] TreeSelection current_selection() const;
@@ -125,7 +135,10 @@ class MainWindow : public QMainWindow
     void on_ruler_divisions_edited(int divisions);
     void on_add_box();
     void on_duplicate_box();
-    void on_delete_box();
+    // Deletes the selected box region or volumetric source
+    void on_delete_selected();
+    void on_add_source();
+    void on_source_values_edited();
     void on_box_values_edited();
     void on_box_mode_changed();
 
@@ -152,11 +165,13 @@ class MainWindow : public QMainWindow
     QTreeWidgetItem *project_item{nullptr};
     QTreeWidgetItem *regions_item{nullptr};
     QTreeWidgetItem *domain_item{nullptr};
+    QTreeWidgetItem *sources_item{nullptr};
 
     // actions that depend on the selection
     QAction *add_box_action{nullptr};
     QAction *duplicate_box_action{nullptr};
-    QAction *delete_box_action{nullptr};
+    QAction *delete_box_action{nullptr}; // deletes the selected box region or source
+    QAction *add_source_action{nullptr};
 
     // Settings Editor: one page per kind of tree item
     QLabel *settings_title{nullptr};
@@ -165,6 +180,7 @@ class MainWindow : public QMainWindow
     QWidget *project_page{nullptr};
     QWidget *domain_page{nullptr};
     QWidget *box_page{nullptr};
+    QWidget *source_page{nullptr};
 
     QLineEdit *project_name_edit{nullptr};
     QComboBox *domain_combo{nullptr};
@@ -177,6 +193,12 @@ class MainWindow : public QMainWindow
     QLabel *second_vector_label{nullptr};
     std::array<QDoubleSpinBox *, 3> first_vector{};
     std::array<QDoubleSpinBox *, 3> second_vector{};
+
+    QLineEdit *source_name_edit{nullptr};
+    QComboBox *source_box_combo{nullptr};
+    QRadioButton *seed_center_button{nullptr};
+    QRadioButton *seed_custom_button{nullptr};
+    std::array<QDoubleSpinBox *, 3> seed_point{};
 
     // True while the widgets are being filled from the document: their change signals are
     // ignored, so filling a widget is never mistaken for a user edit.

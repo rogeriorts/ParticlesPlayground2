@@ -11,9 +11,9 @@ this manual shows both for every option:
 Both ways read and write the same file, so you can switch between them at any
 time. As the solver grows, new options will be added here.
 
-> **Status:** the solver currently reads three options: `project_name`,
-> `box_regions` and `domain` (with its `box_region`, and `ruler_divisions` in
-> its `visualization_settings`). The list of options below is complete for the
+> **Status:** the solver currently reads four options: `project_name`,
+> `box_regions`, `domain` (with its `box_region`, and `ruler_divisions` in its
+> `visualization_settings`) and `sources` (with its `volumetric_sources`). The list of options below is complete for the
 > current version.
 
 ---
@@ -87,12 +87,14 @@ configuration file is an item of the tree:
 | `project_name` | **Project** |
 | `box_regions` | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
 | `domain` | **Domain** |
+| `sources` | **Sources**. Each volumetric source is a child of Sources, shown with its name |
 
 What is *inside* an option appears either as children in the tree (the box
-regions under Regions) or as settings in the Settings Editor (the name and the
-size of a box region). Regions only holds the box regions, so when you click it
-the Settings Editor is empty. Click the small arrow next to Regions to fold or
-unfold the list; it starts unfolded.
+regions under Regions, the volumetric sources under Sources) or as settings in
+the Settings Editor (the name and the size of a box region). Regions and
+Sources only hold their children, so when you click them the Settings Editor
+is empty. Click the small arrow next to Regions or Sources to fold or unfold
+the list; they start unfolded.
 
 **Simulation Settings and Visualization Settings.** Every setting is one of
 two kinds, and the Settings Editor shows them in two groups:
@@ -156,7 +158,8 @@ default values** while reading the file, so the option is always complete:
 | File > Quit | `Ctrl+Q` | close the window |
 | Edit > Add box region | `Ctrl+B` | add a box region (also: right-click **Regions**) |
 | Edit > Duplicate box region | `Ctrl+D` | copy the selected box region (also: right-click it) |
-| Edit > Delete box region | `Delete` (in the project tree) | delete the selected box region (also: right-click it) |
+| Edit > Add volumetric source | | add a volumetric source (also: right-click **Sources**) |
+| Edit > Delete box region (or Delete volumetric source) | `Delete` (in the project tree) | delete the selected box region or volumetric source (also: right-click it) |
 | View > Reset camera | `Ctrl+R` | see all the box regions again from the starting angle |
 | View > Session Log | | show or hide the Session Log panel |
 | View > Reset layout | | back to the starting sizes of the parts, with the Session Log shown |
@@ -445,6 +448,82 @@ inside it) can be left out:
 > **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
 > That form is not read anymore; write `"domain": { "box_region": "tank" }`.
 
+### `sources`
+
+| | |
+|---|---|
+| **Type** | a group: `volumetric_sources`, a list of volumetric sources |
+| **Required** | no (default: no sources) |
+| **In the window** | project tree > **Sources** (one child per volumetric source) |
+
+The sources of the simulation. For now there is one kind, the **volumetric
+source**: a box region of `box_regions` and a **seed point** in it. Sources
+itself has no settings: its volumetric sources are its children in the tree.
+
+Each volumetric source has (all simulation settings):
+
+| Key | Meaning |
+|---|---|
+| `name` | **required**. Text that identifies the source. It must not be empty and must be different from the names of the other volumetric sources |
+| `box_region` | **required**. The `name` of one of the boxes in `box_regions`, written exactly (upper and lower case letters count) |
+| `seed_point` | optional, default `"center"`. Either `"center"`, the center of its box region, or a point `{ "x": ..., "y": ..., "z": ... }` **inside** its box region (a point on a face of the box counts as inside) |
+
+With `"center"` the seed point follows the box when the box is moved or
+resized. A custom point stays where it is. The rules keep the sources valid
+when you edit the boxes:
+
+- renaming a box region renames it in the sources that use it;
+- a box region used by a source cannot be deleted: give the source another box
+  region, or delete the source, first;
+- a box region cannot be moved or resized so that a custom seed point of one of
+  its sources ends up outside it.
+
+#### In the window
+
+**Add a volumetric source:** right-click **Sources** in the project tree and
+choose **Add volumetric source** (also in the Edit menu). The new source is
+named `source` (then `source 2`, ...), uses the first box region that is not
+the domain, and has its seed point at the center. You need at least one box
+region first.
+
+![Right-click Sources to add a volumetric source](images/ui_add_volumetric_source.png)
+
+**Edit a volumetric source:** click it in the project tree. The Settings
+Editor shows its **Name**, the **Box region** list and the **Seed point**:
+*Center of the box region* (the x, y, z fields show the center, grayed) or
+*Custom point* (type the x, y, z of the point). Choosing *Custom point* starts
+from the center, so you can move the point from there. In the 3D view the box
+region of the source has thick red edges and the seed point is a small red
+ball.
+
+![A volumetric source selected: its box region and its seed point in red](images/ui_volumetric_source.png)
+
+**Delete a volumetric source:** right-click it and choose **Delete volumetric
+source**, or select it and press `Delete`.
+
+#### In the configuration file
+
+```json
+"sources": {
+    "volumetric_sources": [
+        {
+            "name": "water",
+            "box_region": "water column",
+            "seed_point": "center"
+        },
+        {
+            "name": "jet",
+            "box_region": "tank",
+            "seed_point": { "x": 1.2, "y": 0.4, "z": 0.2 }
+        }
+    ]
+}
+```
+
+`sources` can be written before or after `box_regions`. The window writes it
+after them, and always writes `seed_point` (as `"center"` when it is the
+center).
+
 ## 5. Common mistakes
 
 In the window, the status bar shows the same messages in red, and the change
@@ -472,6 +551,15 @@ the window (File > Open) show them when they read the file.
 | A box has `center` but no `dimensions` (or `lower_limit` without `upper_limit`) | A json error saying the key was not found | Add the missing key. |
 | A dimension is zero or negative, or `upper_limit` is not above `lower_limit` | `box_regions[<n>]: Box dimensions must be positive real numbers` (or `Upper bounds must be greater than lower bounds`) | Fix the numbers. |
 | A coordinate is missing, e.g. no `"z"` | A json error saying the key was not found | Every 3D value needs `x`, `y` and `z`. |
+| `sources` is not written between braces | `sources: must be written as { "volumetric_sources": [ ... ] }` | Write `"sources": { "volumetric_sources": [ ... ] }`. |
+| `volumetric_sources` is not a list | `sources: "volumetric_sources" must be a list: [ { ... }, { ... } ]` | Put the sources inside square brackets `[ ... ]`. |
+| A volumetric source has no `name`, or an empty one | `sources > volumetric_sources[<n>]: the source has no "name"` (or `"name" must not be empty`) | Give the source a name in double quotes. |
+| Two volumetric sources have the same `name` | `sources > volumetric_sources[<n>]: the name "<name>" is already used by volumetric_sources[<m>]` | Rename one of them. |
+| A volumetric source has no `box_region`, or names a box that does not exist | `sources > volumetric_sources[<n>]: "box_region" is missing` (or `"box_region": there is no box named "<name>" in box_regions`) | Use the exact name of one of the boxes. |
+| `seed_point` is neither `"center"` nor a point | `sources > volumetric_sources[<n>]: "seed_point" must be "center" or a point { "x": 0.0, "y": 0.0, "z": 0.0 }` | Write `"center"` or `{ "x": ..., "y": ..., "z": ... }`. |
+| A custom `seed_point` is outside its box region | `sources > volumetric_sources[<n>]: "seed_point" (x, y, z) is outside its box region "<name>" ...` | Move the point inside the box, or use `"center"`. |
+| Deleting (in the window) a box region that a source uses | `the box "<name>" is used by the volumetric source "<source>": ...` | Give the source another box region, or delete the source first. |
+| Moving a box region (in the window) away from a custom seed point of its source | `the seed point of the volumetric source "<source>" would be outside the box "<name>": ...` | Move the seed point first, or use the center. |
 
 Tip: paste your file into any online JSON validator, or open it in VS Code,
 which underlines JSON mistakes for you.
@@ -486,14 +574,16 @@ which underlines JSON mistakes for you.
    Repeat for each box region.
 4. Click **Domain**, choose the box region where the simulation happens, and
    set the **Ruler divisions** if 10 does not suit you.
-5. **File > Save** and choose a file name, for example `my_project.json`.
+5. Right-click **Sources** > **Add volumetric source** for each source, and
+   choose its box region and seed point.
+6. **File > Save** and choose a file name, for example `my_project.json`.
 
 **By hand**
 
 1. Create a new text file named `my_project.json`.
 2. Paste the minimal example from section 2.
 3. Replace `my_first_project` with your own project name.
-4. Add `box_regions` and `domain` if you need them (section 4).
+4. Add `box_regions`, `domain` and `sources` if you need them (section 4).
 5. Save the file. You can open it in the window to check it in 3D.
 
 ## 7. Looking at your configuration file in 3D (without the window)

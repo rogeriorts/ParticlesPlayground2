@@ -41,6 +41,7 @@ class ParticlesPlaygroundPostProcessor
     static constexpr double highlight_line_width = 6.0;
     static constexpr std::array<double, 3> highlight_color{0.85, 0.1, 0.1};
     static constexpr double ruler_line_width = 2.0;
+    static constexpr double marker_size_fraction = 0.015;
     static constexpr int ruler_label_font_size = 14;
     static constexpr int ruler_title_font_size = 20;
     // Smallest gap between two ruler labels on the screen; a label closer than this to a more
@@ -81,6 +82,15 @@ class ParticlesPlaygroundPostProcessor
     [[nodiscard]] std::optional<std::size_t> get_highlighted_box() const
     {
         return highlighted_box;
+    }
+
+    // Shows a point as a small sphere in the highlight color (the seed point of the selected
+    // volumetric source), or nothing. Its radius is marker_size_fraction of the largest
+    // dimension of all the box regions. Kept when the scene is rebuilt.
+    void set_marker(std::optional<Real3> point);
+    [[nodiscard]] std::optional<Real3> get_marker() const
+    {
+        return marker_point;
     }
 
     // Which boxes are drawn (default: all). The camera does not move.
@@ -132,6 +142,7 @@ class ParticlesPlaygroundPostProcessor
 
     void build_scene(CameraUpdate camera);
     void build_highlight();
+    void build_marker();
     void build_ruler();
     void add_ruler_text(const RulerLabel &label, int font_size, bool bold);
     // Runs before every frame: hides the ruler labels that would cover a more important one.
@@ -143,6 +154,8 @@ class ParticlesPlaygroundPostProcessor
     vtkSmartPointer<vtkRenderer> renderer;
     vtkSmartPointer<vtkRenderWindow> render_window;
     vtkSmartPointer<vtkActor> highlight_actor;
+    vtkSmartPointer<vtkActor> marker_actor;
+    std::optional<Real3> marker_point;
     std::optional<std::size_t> highlighted_box;
     BoxVisibility box_visibility{BoxVisibility::all};
     // Axis titles first, then the tick labels in the order of ruler_label_priority()

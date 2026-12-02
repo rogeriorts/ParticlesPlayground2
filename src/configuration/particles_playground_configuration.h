@@ -3,6 +3,7 @@
 #include <configuration/configuration_read_report.h>
 #include <cstddef>
 #include <data/playground_smart_box_definition.h>
+#include <data/volumetric_source.h>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -17,7 +18,9 @@
 //   - every box has a non empty name and a defined geometry,
 //   - box names are unique,
 //   - the domain, if any, is the name of an existing box,
-//   - the ruler of the domain has from 1 to max_ruler_divisions divisions.
+//   - the ruler of the domain has from 1 to max_ruler_divisions divisions,
+//   - every volumetric source has a non empty, unique name and the name of an existing box
+//     region, and a custom seed point inside that box region.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -76,11 +79,13 @@ class ParticlesPlaygroundConfiguration
     // Inserts a box so that it becomes box number `position` (0 to size). Throws
     // std::out_of_range for a bad position.
     void insert_box_region(std::size_t position, PlaygroundSmartBoxDefinition box);
-    // Replaces the box at `index`. If that box was the domain and the name changes, the domain
-    // follows the new name. Throws std::out_of_range for a bad index.
+    // Replaces the box at `index`. If the name changes, the domain and the volumetric sources
+    // that use the box follow the new name. Refused if a custom seed point of a source of this
+    // box would end up outside it. Throws std::out_of_range for a bad index.
     void replace_box_region(std::size_t index, PlaygroundSmartBoxDefinition box);
     // Removes the box at `index`. If it was the domain, the configuration has no domain anymore.
-    // Throws std::out_of_range for a bad index.
+    // Refused (std::runtime_error) while a volumetric source uses it. Throws std::out_of_range
+    // for a bad index.
     void remove_box_region(std::size_t index);
 
     // --- domain --------------------------------------------------------------
@@ -109,6 +114,22 @@ class ParticlesPlaygroundConfiguration
     // Throws std::runtime_error if `divisions` is not from 1 to max_ruler_divisions.
     void set_domain_ruler_divisions(int divisions);
 
+    // --- sources (volumetric sources) ------------------------------------------------
+    [[nodiscard]] const std::vector<VolumetricSource> &get_volumetric_sources() const
+    {
+        return volumetric_sources;
+    }
+    // Index of the volumetric source with this name, if there is one.
+    [[nodiscard]] std::optional<std::size_t> find_volumetric_source(const std::string &name) const;
+    // Adds a source at the end of the list.
+    void add_volumetric_source(VolumetricSource source);
+    // Replaces the source at `index`. Throws std::out_of_range for a bad index.
+    void replace_volumetric_source(std::size_t index, VolumetricSource source);
+    // Removes the source at `index`. Throws std::out_of_range for a bad index.
+    void remove_volumetric_source(std::size_t index);
+    // The seed point of the source at `index`: the center of its box region, or its custom point.
+    [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
+
     // Every json key of the configuration file. A test checks that each one is documented in
     // docs/user_manual.md, so add new keys here too.
     [[nodiscard]] static std::vector<std::string> option_keys();
@@ -118,9 +139,13 @@ class ParticlesPlaygroundConfiguration
     // so that a box may keep its own name.
     void check_new_box(const PlaygroundSmartBoxDefinition &box,
                        std::optional<std::size_t> replaced_index) const;
+    // Checks a source before it enters the list, like check_new_box.
+    void check_new_source(const VolumetricSource &source,
+                          std::optional<std::size_t> replaced_index) const;
 
     std::string project_name;
     std::vector<PlaygroundSmartBoxDefinition> box_regions;
     std::string domain_name;
     int domain_ruler_divisions{default_ruler_divisions};
+    std::vector<VolumetricSource> volumetric_sources;
 };
