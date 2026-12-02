@@ -13,7 +13,7 @@
 class QAction;
 class QCloseEvent;
 class QComboBox;
-class QDoubleSpinBox;
+class MixedValueSpinBox;
 class QLabel;
 class QLineEdit;
 class QMenu;
@@ -113,16 +113,27 @@ class MainWindow : public QMainWindow
     // --- showing the document -------------------------------------------------------
     // Fills the tree, the Settings Editor and the 3D view from the document, and selects
     // `selection` (for a box past the end: the last box, or Regions if there are no boxes).
-    void refresh(CameraUpdate camera, TreeSelection selection);
+    // `also_selected`: other items to select with it (a multi-selection kept after an edit).
+    void refresh(CameraUpdate camera, TreeSelection selection,
+                 const std::vector<TreeSelection> &also_selected = {});
     void refresh_settings_editor();
-    void refresh_box_page(std::size_t box_index);
-    void refresh_source_page(std::size_t source_index);
-    // Shows the selection in the 3D view: a selected box region, or the box region and the seed
-    // point of a selected volumetric source.
-    void show_selection_in_3d(const TreeSelection &selection);
+    // The page of the selected box regions (or volumetric sources); `lead` is the one whose way
+    // of being defined is shown. A field whose value differs between them shows "(several)".
+    void refresh_box_page(const std::vector<std::size_t> &boxes, std::size_t lead);
+    void refresh_source_page(const std::vector<std::size_t> &sources, std::size_t lead);
+    // Shows the selection in the 3D view: the selected box regions, and the box region and the
+    // seed point of each selected volumetric source.
+    void show_selection_in_3d(const std::vector<TreeSelection> &selection);
     void update_title();
     void update_actions();
     [[nodiscard]] TreeSelection current_selection() const;
+    // Every selected item, in tree order.
+    [[nodiscard]] std::vector<TreeSelection> selected_items() const;
+    // The item the Settings Editor shows: the current item if it is selected, else the first
+    // selected item (none if nothing is selected).
+    [[nodiscard]] TreeSelection lead_selection() const;
+    // The indices of the selected items of one kind (TreeNode::box or TreeNode::source).
+    [[nodiscard]] std::vector<std::size_t> selected_indices(TreeNode node) const;
     [[nodiscard]] QTreeWidgetItem *tree_item(TreeSelection selection) const;
 
     // --- reacting to the user ---------------------------------------------------------
@@ -138,13 +149,26 @@ class MainWindow : public QMainWindow
     // Deletes the selected box region or volumetric source
     void on_delete_selected();
     void on_add_source();
-    void on_source_values_edited();
-    void on_box_values_edited();
-    void on_box_mode_changed();
+    void on_source_name_edited();
+    void on_source_box_chosen(int combo_index);
+    void on_seed_mode_clicked(SeedPointMode mode);
+    void on_seed_component_edited(int axis);
+    // An arrow on a seed point field that shows "(several)": each point moves by delta
+    void on_seed_component_shifted(int axis, double delta);
+    void on_box_name_edited();
+    // `which` is 0 for the first row of the box page (center or lower limit), 1 for the second
+    void on_box_component_edited(int which, int axis);
+    // An arrow on a box field that shows "(several)": each box moves by delta from its own value
+    void on_box_component_shifted(int which, int axis, double delta);
+    // What row `which` (0 or 1) of the box page is, for the lead box: center or lower limit,
+    // dimensions or upper limit
+    [[nodiscard]] BoxVector box_row_vector(int which) const;
+    void on_box_mode_clicked(BoxDefinitionMode mode);
 
-    // Runs an edit of the document; the edit returns what to select afterwards. If the edit is
-    // refused, shows why and puts the widgets back to what the document holds.
-    void try_edit(const std::function<TreeSelection()> &edit);
+    // Runs an edit of the document; the edit returns what to select afterwards. With
+    // keep_selection, the other selected items stay selected too (an edit of several items).
+    // If the edit is refused, shows why and puts the widgets back to what the document holds.
+    void try_edit(const std::function<TreeSelection()> &edit, bool keep_selection = false);
     void show_status(const QString &message);
     void show_error(const QString &message);
 
@@ -177,6 +201,7 @@ class MainWindow : public QMainWindow
     QLabel *settings_title{nullptr};
     QStackedWidget *settings_pages{nullptr};
     QWidget *empty_page{nullptr};
+    QLabel *empty_page_note{nullptr}; // e.g. why items of different kinds cannot be edited
     QWidget *project_page{nullptr};
     QWidget *domain_page{nullptr};
     QWidget *box_page{nullptr};
@@ -191,14 +216,14 @@ class MainWindow : public QMainWindow
     QRadioButton *limits_mode_button{nullptr};
     QLabel *first_vector_label{nullptr};
     QLabel *second_vector_label{nullptr};
-    std::array<QDoubleSpinBox *, 3> first_vector{};
-    std::array<QDoubleSpinBox *, 3> second_vector{};
+    std::array<MixedValueSpinBox *, 3> first_vector{};
+    std::array<MixedValueSpinBox *, 3> second_vector{};
 
     QLineEdit *source_name_edit{nullptr};
     QComboBox *source_box_combo{nullptr};
     QRadioButton *seed_center_button{nullptr};
     QRadioButton *seed_custom_button{nullptr};
-    std::array<QDoubleSpinBox *, 3> seed_point{};
+    std::array<MixedValueSpinBox *, 3> seed_point{};
 
     // True while the widgets are being filled from the document: their change signals are
     // ignored, so filling a widget is never mistaken for a user edit.

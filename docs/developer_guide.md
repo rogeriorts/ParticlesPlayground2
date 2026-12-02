@@ -531,6 +531,43 @@ source);
 follow the same standard: a new page (and maybe a new `TreeNode`), filled in
 `refresh_settings_editor()`.
 
+**Several items selected.** The tree uses `ExtendedSelection` (`Ctrl`/`Shift`
++click). `selected_items()` lists the selected items in tree order;
+`lead_selection()` is the item the Settings Editor is built from (the current
+item if selected); `selected_indices(node)` gives the indices of one kind.
+
+- Items of one kind (boxes, or sources): the page shows all of them.
+  The coordinate fields are `MixedValueSpinBox` (`mixed_value_spin_box.h`, in
+  the `ppg_gui_widgets` library): `show_vectors` calls `set_mixed()` for a
+  coordinate that differs, which puts the spin box at its minimum, shown as the
+  `specialValueText` "(several)". That minimum is only a **mark, never a value**:
+  `stepBy` (arrows, mouse wheel, Up/Down keys) does not step it but reports the
+  step to a callback, and the window then moves each item by that step from its
+  own value (`shift_box_vector_component`, `shift_sources_seed_point_component`).
+  Typing a number replaces the mark and sets that number in all. (A plain
+  `QDoubleSpinBox` stepped the mark: one click set every box to about -1e6.) `show_choice` leaves both radio buttons
+  unchecked when the choice differs; the combo box shows index -1. The name
+  field is disabled (names are unique).
+- Each field edits **only its own setting** in every selected item, through
+  the document: `set_box_vector_component(boxes, BoxVector, axis, value)`
+  (each box keeps its definition mode: the coordinate is changed in the
+  description it belongs to, then the box is given back its own form),
+  `set_box_definition_mode`, `set_sources_box_region`,
+  `set_sources_seed_point_mode`, `set_sources_seed_point_component`,
+  `remove_items(boxes, sources)` (sources first, so a box can go with the
+  sources that use it). They work on a copy of the configuration
+  (`edit_copy`) that replaces it only if every item passed the rules: all or
+  nothing, as for one item.
+- The window listens to user-only signals for this (`clicked` on radio buttons,
+  `activated` on combo boxes, `isModified()` on names), so filling a page never
+  counts as an edit; spin boxes keep `valueChanged` with the `refreshing` guard.
+  `try_edit(edit, keep_selection = true)` re-selects the same items after the
+  edit (`refresh(camera, lead, also_selected)`).
+- Items of different kinds: the empty page with a note. The 3D view gets every
+  selected box and the box and seed point of every selected source
+  (`set_highlighted_boxes`, `set_markers`; the highlight is one actor for all
+  the boxes, each marker one sphere).
+
 **Data flow.** Every user action calls `try_edit`, which runs one document edit
 and then `refresh()`. `refresh()` rebuilds the box items of the tree (the three
 top-level items stay, so Regions keeps its expanded state), fills the Settings
@@ -677,6 +714,12 @@ project is: **no feature without a test**, and the test is written together
 with the feature.
 
 ### Where tests live
+
+- Tests of our own Qt widgets (`test_mixed_value_spin_box`) create a
+  `QApplication` on Qt's `minimal` platform: no screen is needed and no window
+  opens. They load the platform plugin from vcpkg's Qt plugins folder
+  (`PPG_QT_PLUGIN_DIR`, set in `tests/CMakeLists.txt`). Test a widget's behavior
+  this way rather than by clicking in a window.
 
 - One file per test topic: `tests/test_<topic>.cpp`, for example
   `tests/test_read_configuration_file.cpp`, `tests/test_json_read_box_regions.cpp` and

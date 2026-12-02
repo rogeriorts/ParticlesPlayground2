@@ -46,3 +46,17 @@ foreach(test IN ITEMS test_post_processor_boxes test_post_processor_domain_ruler
   ppg_enable_vtk(${test})
   catch_discover_tests(${test} DISCOVERY_MODE PRE_TEST)
 endforeach()
+
+# Tests of our own Qt widgets. They create a QApplication on Qt's "minimal" platform (no screen
+# needed, no window opens), which they load from vcpkg's Qt plugins folder.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(PPG_QT_PLUGIN_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/Qt6/plugins")
+else()
+  set(PPG_QT_PLUGIN_DIR "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/Qt6/plugins")
+endif()
+add_executable(test_mixed_value_spin_box test_mixed_value_spin_box.cpp)
+target_link_libraries(test_mixed_value_spin_box PRIVATE ppg_gui_widgets Catch2::Catch2WithMain)
+target_compile_definitions(test_mixed_value_spin_box PRIVATE
+  PPG_QT_PLUGIN_DIR="${PPG_QT_PLUGIN_DIR}"
+)
+catch_discover_tests(test_mixed_value_spin_box DISCOVERY_MODE PRE_TEST)

@@ -1,6 +1,7 @@
 #include <gui/configuration_document.h>
 
 #include <algorithm>
+#include <functional>
 #include <stdexcept>
 
 #include <utility>
@@ -173,6 +174,267 @@ void ConfigurationDocument::remove_volumetric_source(std::size_t index)
 {
     configuration.remove_volumetric_source(index);
     modified = true;
+}
+
+namespace
+{
+Real &component(Real3 &vector, int axis)
+{
+    switch (axis)
+    {
+    case 0:
+        return vector.x;
+    case 1:
+        return vector.y;
+    case 2:
+        return vector.z;
+    default:
+        throw std::out_of_range("axis must be 0, 1 or 2");
+    }
+}
+
+bool same_box(const PlaygroundSmartBoxDefinition &a, const PlaygroundSmartBoxDefinition &b)
+{
+    const auto same = [](const Real3 &u, const Real3 &v)
+    { return u.x == v.x && u.y == v.y && u.z == v.z; };
+    return a.get_name() == b.get_name() && a.get_definition_mode() == b.get_definition_mode() &&
+           same(a.get_box_lower_bounds(), b.get_box_lower_bounds()) &&
+           same(a.get_box_upper_bounds(), b.get_box_upper_bounds());
+}
+
+bool same_source(const VolumetricSource &a, const VolumetricSource &b)
+{
+    const Real3 p = a.get_custom_seed_point();
+    const Real3 q = b.get_custom_seed_point();
+    return a.get_name() == b.get_name() && a.get_box_region() == b.get_box_region() &&
+           a.get_seed_point_mode() == b.get_seed_point_mode() &&
+           (a.get_seed_point_mode() == SeedPointMode::center ||
+            (p.x == q.x && p.y == q.y && p.z == q.z));
+}
+} // namespace
+
+template <typename Change> void ConfigurationDocument::edit_copy(Change change)
+{
+    ParticlesPlaygroundConfiguration edited = configuration;
+    if (change(edited)) // true when something changed
+    {
+        configuration = std::move(edited);
+        modified = true;
+    }
+}
+
+void ConfigurationDocument::set_box_vector_component(const std::vector<std::size_t> &boxes,
+                                                     BoxVector vector, int axis, Real value)
+{
+    change_box_vector_component(boxes, vector, axis, [value](Real) { return value; });
+}
+
+void ConfigurationDocument::shift_box_vector_component(const std::vector<std::size_t> &boxes,
+                                                       BoxVector vector, int axis, Real delta)
+{
+    change_box_vector_component(boxes, vector, axis, [delta](Real old) { return old + delta; });
+}
+
+void ConfigurationDocument::change_box_vector_component(const std::vector<std::size_t> &boxes,
+                                                        BoxVector vector, int axis,
+                                                        const std::function<Real(Real)> &new_value)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : boxes)
+            {
+                const PlaygroundSmartBoxDefinition &current = edited.get_box_regions().at(index);
+                Real3 center = current.get_box_center();
+                Real3 dimensions = current.get_box_dimensions();
+                Real3 lower = current.get_box_lower_bounds();
+                Real3 upper = current.get_box_upper_bounds();
+                PlaygroundSmartBoxDefinition box = current;
+                // Change the coordinate in the description it belongs to...
+                switch (vector)
+                {
+                case BoxVector::center:
+                    component(center, axis) = new_value(component(center, axis));
+                    box.set_center_and_dimensions(center, dimensions);
+                    break;
+                case BoxVector::dimensions:
+                    component(dimensions, axis) = new_value(component(dimensions, axis));
+                    box.set_center_and_dimensions(center, dimensions);
+                    break;
+                case BoxVector::lower_limit:
+                    component(lower, axis) = new_value(component(lower, axis));
+                    box.set_box_bounds(lower, upper);
+                    break;
+                case BoxVector::upper_limit:
+                    component(upper, axis) = new_value(component(upper, axis));
+                    box.set_box_bounds(lower, upper);
+                    break;
+                }
+                // ...then give the box back the way it was defined
+                if (box.get_definition_mode() != current.get_definition_mode())
+                {
+                    if (current.get_definition_mode() == BoxDefinitionMode::center_and_dimensions)
+                    {
+                        box.set_center_and_dimensions(box.get_box_center(),
+                                                      box.get_box_dimensions());
+                    }
+                    else
+                    {
+                        box.set_box_bounds(box.get_box_lower_bounds(), box.get_box_upper_bounds());
+                    }
+                }
+                if (!same_box(box, current))
+                {
+                    edited.replace_box_region(index, std::move(box));
+                    changed = true;
+                }
+            }
+            return changed;
+        });
+}
+
+void ConfigurationDocument::set_box_definition_mode(const std::vector<std::size_t> &boxes,
+                                                    BoxDefinitionMode mode)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : boxes)
+            {
+                PlaygroundSmartBoxDefinition box = edited.get_box_regions().at(index);
+                if (box.get_definition_mode() == mode)
+                {
+                    continue;
+                }
+                if (mode == BoxDefinitionMode::center_and_dimensions)
+                {
+                    box.set_center_and_dimensions(box.get_box_center(), box.get_box_dimensions());
+                }
+                else
+                {
+                    box.set_box_bounds(box.get_box_lower_bounds(), box.get_box_upper_bounds());
+                }
+                edited.replace_box_region(index, std::move(box));
+                changed = true;
+            }
+            return changed;
+        });
+}
+
+void ConfigurationDocument::set_sources_box_region(const std::vector<std::size_t> &sources,
+                                                   const std::string &box_name)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : sources)
+            {
+                VolumetricSource source = edited.get_volumetric_sources().at(index);
+                if (source.get_box_region() == box_name)
+                {
+                    continue;
+                }
+                source.set_box_region(box_name);
+                edited.replace_volumetric_source(index, std::move(source));
+                changed = true;
+            }
+            return changed;
+        });
+}
+
+void ConfigurationDocument::set_sources_seed_point_mode(const std::vector<std::size_t> &sources,
+                                                        SeedPointMode mode)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : sources)
+            {
+                VolumetricSource source = edited.get_volumetric_sources().at(index);
+                if (source.get_seed_point_mode() == mode)
+                {
+                    continue;
+                }
+                if (mode == SeedPointMode::center)
+                {
+                    source.set_seed_point_at_center();
+                }
+                else
+                {
+                    source.set_custom_seed_point(edited.get_seed_point(index));
+                }
+                edited.replace_volumetric_source(index, std::move(source));
+                changed = true;
+            }
+            return changed;
+        });
+}
+
+void ConfigurationDocument::set_sources_seed_point_component(
+    const std::vector<std::size_t> &sources, int axis, Real value)
+{
+    change_sources_seed_point_component(sources, axis, [value](Real) { return value; });
+}
+
+void ConfigurationDocument::shift_sources_seed_point_component(
+    const std::vector<std::size_t> &sources, int axis, Real delta)
+{
+    change_sources_seed_point_component(sources, axis, [delta](Real old) { return old + delta; });
+}
+
+void ConfigurationDocument::change_sources_seed_point_component(
+    const std::vector<std::size_t> &sources, int axis, const std::function<Real(Real)> &new_value)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : sources)
+            {
+                const VolumetricSource &current = edited.get_volumetric_sources().at(index);
+                Real3 point = edited.get_seed_point(index);
+                component(point, axis) = new_value(component(point, axis));
+                VolumetricSource source = current;
+                source.set_custom_seed_point(point);
+                if (!same_source(source, current))
+                {
+                    edited.replace_volumetric_source(index, std::move(source));
+                    changed = true;
+                }
+            }
+            return changed;
+        });
+}
+
+void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
+                                         const std::vector<std::size_t> &sources)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            // From the last to the first, so the indices still to remove stay valid
+            std::vector<std::size_t> sorted_sources = sources;
+            std::sort(sorted_sources.rbegin(), sorted_sources.rend());
+            sorted_sources.erase(std::unique(sorted_sources.begin(), sorted_sources.end()),
+                                 sorted_sources.end());
+            for (const std::size_t index : sorted_sources)
+            {
+                edited.remove_volumetric_source(index);
+            }
+            std::vector<std::size_t> sorted_boxes = boxes;
+            std::sort(sorted_boxes.rbegin(), sorted_boxes.rend());
+            sorted_boxes.erase(std::unique(sorted_boxes.begin(), sorted_boxes.end()),
+                               sorted_boxes.end());
+            for (const std::size_t index : sorted_boxes)
+            {
+                edited.remove_box_region(index);
+            }
+            return !sorted_sources.empty() || !sorted_boxes.empty();
+        });
 }
 
 std::string ConfigurationDocument::free_source_name(const std::string &base) const

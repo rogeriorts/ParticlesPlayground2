@@ -4,6 +4,7 @@
 #include <vector>
 
 // this include must be the last one
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -256,4 +257,139 @@ TEST_CASE("a new volumetric source gets a free name and a box region that is not
         document.remove_volumetric_source(1);
         CHECK(document.get_configuration().get_volumetric_sources().size() == 1);
     }
+}
+
+// --- several items at once ------------------------------------------------------------------
+
+TEST_CASE("one coordinate set in several boxes: each keeps its other values and its form")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file()); // tank, water column (limits), obstacle (center)
+    const auto &boxes = document.get_configuration().get_box_regions();
+
+    // dimension y = 0.5 for the water column and the obstacle
+    document.set_box_vector_component({1, 2}, BoxVector::dimensions, 1, 0.5);
+    CHECK(document.is_modified());
+
+    const PlaygroundSmartBoxDefinition &water = boxes.at(1);
+    CHECK(water.get_definition_mode() == BoxDefinitionMode::lower_and_upper_limits);
+    CHECK(water.get_box_dimensions().y == Catch::Approx(0.5));
+    CHECK(water.get_box_center().y == Catch::Approx(0.3)); // its center did not move
+    CHECK(water.get_box_dimensions().x == Catch::Approx(0.4));
+
+    const PlaygroundSmartBoxDefinition &obstacle = boxes.at(2);
+    CHECK(obstacle.get_definition_mode() == BoxDefinitionMode::center_and_dimensions);
+    CHECK(obstacle.get_box_dimensions().y == Catch::Approx(0.5));
+    CHECK(obstacle.get_box_center().x == Catch::Approx(1.0));
+
+    CHECK(boxes.at(0).get_box_upper_bounds().y == Catch::Approx(0.82)); // tank untouched
+}
+
+TEST_CASE("an edit of several boxes is all or nothing")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+    const auto &boxes = document.get_configuration().get_box_regions();
+
+    SECTION("a value they all have already is not a change")
+    {
+        document.set_box_vector_component({1, 2}, BoxVector::lower_limit, 1, 0.0);
+        CHECK(!document.is_modified());
+    }
+    SECTION("a value that breaks a rule in one box changes none")
+    {
+        // upper limit x = 0.5: fine for the water column (0 to 0.4), not for the obstacle
+        // (0.95 to 1.05)
+        CHECK_THROWS(document.set_box_vector_component({1, 2}, BoxVector::upper_limit, 0, 0.5));
+        CHECK(!document.is_modified());
+        CHECK(boxes.at(1).get_box_upper_bounds().x == Catch::Approx(0.4));
+    }
+    SECTION("the form of several boxes at once; they do not move")
+    {
+        document.set_box_definition_mode({1, 2}, BoxDefinitionMode::center_and_dimensions);
+        CHECK(boxes.at(1).get_definition_mode() == BoxDefinitionMode::center_and_dimensions);
+        CHECK(boxes.at(2).get_definition_mode() == BoxDefinitionMode::center_and_dimensions);
+        CHECK(boxes.at(1).get_box_upper_bounds().y == Catch::Approx(0.6));
+    }
+}
+
+TEST_CASE("several volumetric sources edited at once")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+    document.add_volumetric_source(); // in the water column (0 to 0.4, 0 to 0.6, 0 to 0.4)
+    document.add_volumetric_source();
+    const auto &configuration = document.get_configuration();
+
+    SECTION("to custom: each starts from its center; then one coordinate for both")
+    {
+        document.set_sources_seed_point_mode({0, 1}, SeedPointMode::custom);
+        CHECK(configuration.get_volumetric_sources().at(0).get_seed_point_mode() ==
+              SeedPointMode::custom);
+        CHECK(configuration.get_seed_point(1).y == Catch::Approx(0.3));
+
+        document.set_sources_seed_point_component({0, 1}, 0, 0.1);
+        CHECK(configuration.get_seed_point(0).x == Catch::Approx(0.1));
+        CHECK(configuration.get_seed_point(1).x == Catch::Approx(0.1));
+        CHECK(configuration.get_seed_point(1).y == Catch::Approx(0.3));
+    }
+    SECTION("another box for both; refused if a custom point would be outside it")
+    {
+        document.set_sources_box_region({0, 1}, "tank");
+        CHECK(configuration.get_volumetric_sources().at(1).get_box_region() == "tank");
+
+        document.set_sources_seed_point_component({1}, 0, 1.5); // inside the tank only
+        CHECK_THROWS(document.set_sources_box_region({0, 1}, "water column"));
+        CHECK(configuration.get_volumetric_sources().at(0).get_box_region() == "tank");
+    }
+}
+
+TEST_CASE("several items deleted at once")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+    document.add_volumetric_source(); // uses the water column (box 1)
+
+    SECTION("a box together with the source that uses it")
+    {
+        document.remove_items({1, 2}, {0});
+        CHECK(document.get_configuration().get_box_regions().size() == 1);
+        CHECK(document.get_configuration().get_volumetric_sources().empty());
+    }
+    SECTION("a box still used by a source that stays: nothing is deleted")
+    {
+        document.save_as(fs::temp_directory_path() / "ppg2_document_delete.json");
+        CHECK_THROWS(document.remove_items({1, 2}, {}));
+        CHECK(document.get_configuration().get_box_regions().size() == 3);
+        CHECK(!document.is_modified());
+    }
+}
+
+TEST_CASE("an arrow on a field that shows (several) moves each item from its own value")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file()); // tank, water column (lower x 0), obstacle (center x 1)
+    const auto &configuration = document.get_configuration();
+
+    // centre x + 0.1 for all three boxes: each one moves by 0.1, none jumps to one value
+    const std::vector<double> before{
+        configuration.get_box_regions().at(0).get_box_center().x,
+        configuration.get_box_regions().at(1).get_box_center().x,
+        configuration.get_box_regions().at(2).get_box_center().x,
+    };
+    document.shift_box_vector_component({0, 1, 2}, BoxVector::center, 0, 0.1);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        CHECK(configuration.get_box_regions().at(i).get_box_center().x ==
+              Catch::Approx(before.at(i) + 0.1));
+    }
+
+    // the same for the seed points of two sources
+    document.add_volumetric_source();
+    document.add_volumetric_source();
+    document.set_sources_seed_point_mode({0, 1}, SeedPointMode::custom);
+    document.set_sources_seed_point_component({1}, 1, 0.5);
+    document.shift_sources_seed_point_component({0, 1}, 1, -0.1);
+    CHECK(configuration.get_seed_point(0).y == Catch::Approx(0.2));
+    CHECK(configuration.get_seed_point(1).y == Catch::Approx(0.4));
 }

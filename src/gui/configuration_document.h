@@ -3,14 +3,28 @@
 #include <configuration/particles_playground_configuration.h>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <cstdint>
 #include <string>
 #include <vector>
+
+// One of the two vectors that describe a box, as shown in the window
+enum class BoxVector : std::uint8_t
+{
+    center,
+    dimensions,
+    lower_limit,
+    upper_limit,
+};
 
 // What the user interface edits: a configuration plus the file it belongs to and whether it has
 // unsaved changes. No Qt in here, so all of this is tested without opening a window.
 //
 // Every edit either succeeds (and marks the document as modified) or throws and changes
 // nothing; the window shows the error message and reloads its fields from the document.
+// The edits of several items at once (the items selected together in the project tree) are
+// all or nothing too: they are done on a copy of the configuration, which replaces it only when
+// every item was changed without breaking a rule.
 class ConfigurationDocument
 {
   public:
@@ -80,12 +94,52 @@ class ConfigurationDocument
     void replace_volumetric_source(std::size_t index, VolumetricSource source);
     void remove_volumetric_source(std::size_t index);
 
+    // --- several items at once ------------------------------------------------------
+    // Each of these changes one setting in every listed item and leaves their other settings as
+    // they are. Nothing changes if the setting already has that value in every item, or if one
+    // item would break a rule (std::runtime_error, with the reason).
+
+    // Sets one coordinate (axis 0, 1, 2 for x, y, z) of one vector of each box. Each box keeps
+    // the way it is defined (center and dimensions, or lower and upper limits).
+    void set_box_vector_component(const std::vector<std::size_t> &boxes, BoxVector vector, int axis,
+                                  Real value);
+    // Same, but moves the coordinate of each box by `delta` from its own value (an arrow click
+    // on a field that shows "(several)").
+    void shift_box_vector_component(const std::vector<std::size_t> &boxes, BoxVector vector,
+                                    int axis, Real delta);
+    // Each box is described the other way; it does not move.
+    void set_box_definition_mode(const std::vector<std::size_t> &boxes, BoxDefinitionMode mode);
+    void set_sources_box_region(const std::vector<std::size_t> &sources,
+                                const std::string &box_name);
+    // To custom: each source starts from the seed point it has (the center of its box).
+    void set_sources_seed_point_mode(const std::vector<std::size_t> &sources, SeedPointMode mode);
+    // Sets one coordinate of the seed point of each source; a source at the center becomes
+    // custom, starting from the center.
+    void set_sources_seed_point_component(const std::vector<std::size_t> &sources, int axis,
+                                          Real value);
+    // Same, but moves the coordinate of each seed point by `delta` from its own value.
+    void shift_sources_seed_point_component(const std::vector<std::size_t> &sources, int axis,
+                                            Real delta);
+    // Removes these volumetric sources, then these boxes (so a box used only by sources removed
+    // with it can go too).
+    void remove_items(const std::vector<std::size_t> &boxes,
+                      const std::vector<std::size_t> &sources);
+
     // First name of the form "<base>", "<base> 2", "<base> 3", ... that no box uses.
     [[nodiscard]] std::string free_box_name(const std::string &base) const;
     // Same, for the names of the volumetric sources.
     [[nodiscard]] std::string free_source_name(const std::string &base) const;
 
   private:
+    // Runs `change` on a copy of the configuration, then keeps the copy (and marks the
+    // document as modified) if something changed. If `change` throws, nothing changes.
+    template <typename Change> void edit_copy(Change change);
+    // The coordinate of each item becomes new_value(its old coordinate).
+    void change_box_vector_component(const std::vector<std::size_t> &boxes, BoxVector vector,
+                                     int axis, const std::function<Real(Real)> &new_value);
+    void change_sources_seed_point_component(const std::vector<std::size_t> &sources, int axis,
+                                             const std::function<Real(Real)> &new_value);
+
     ParticlesPlaygroundConfiguration configuration;
     std::filesystem::path file_path;
     bool modified{false};

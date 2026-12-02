@@ -424,3 +424,38 @@ TEST_CASE("a point can be marked with a small sphere, kept when the scene is reb
         CHECK(actors_of(post_processor.get_renderer()).size() == without);
     }
 }
+
+TEST_CASE("several boxes can be highlighted and several points marked at once")
+{
+    ParticlesPlaygroundPostProcessor post_processor;
+    post_processor.set_box_visibility(BoxVisibility::domain_and_highlighted);
+    post_processor.set_configuration(tank_configuration(4));
+
+    // the water (box 1) and the obstacle (box 2), an index that is not a box, and box 2 again
+    post_processor.set_highlighted_boxes({2, 1, 7, 2});
+    CHECK(post_processor.get_highlighted_boxes() == std::vector<std::size_t>{2, 1});
+    CHECK(post_processor.get_shown_boxes() == std::vector<std::size_t>{0, 1, 2});
+
+    // one actor for all the highlighted edges, around both boxes
+    vtkActor *highlight = nullptr;
+    for (vtkActor *actor : actors_of(post_processor.get_renderer()))
+    {
+        if (actor->GetProperty()->GetLineWidth() ==
+            ParticlesPlaygroundPostProcessor::highlight_line_width)
+        {
+            highlight = actor;
+        }
+    }
+    REQUIRE(highlight != nullptr);
+    std::array<double, 6> bounds{};
+    highlight->GetBounds(bounds.data());
+    CHECK(bounds == std::array<double, 6>{0, 2.5, 0, 1, 0, 1});
+
+    const std::size_t before = actors_of(post_processor.get_renderer()).size();
+    post_processor.set_markers({Real3{0.5, 0.5, 0.5}, Real3{2.2, 0.2, 0.5}});
+    CHECK(actors_of(post_processor.get_renderer()).size() == before + 2);
+    CHECK(post_processor.get_markers().size() == 2);
+
+    post_processor.set_highlighted_boxes({});
+    CHECK(post_processor.get_shown_boxes() == std::vector<std::size_t>{0});
+}

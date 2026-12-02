@@ -76,22 +76,31 @@ class ParticlesPlaygroundPostProcessor
     // boxes that are not drawn, so selecting one later does not need a camera move).
     void reset_camera();
 
-    // Highlights one box (thick colored edges), or none. An index that is not a box clears the
-    // highlight. The highlight is kept when the scene is rebuilt, while the box exists.
+    // Highlights boxes (thick colored edges): the boxes selected in the user interface.
+    // Indices that are not boxes are dropped. The highlight is kept when the scene is rebuilt,
+    // for the boxes that still exist.
+    void set_highlighted_boxes(const std::vector<std::size_t> &box_indices);
+    [[nodiscard]] const std::vector<std::size_t> &get_highlighted_boxes() const
+    {
+        return highlighted_boxes;
+    }
+    // One box, or none: same as set_highlighted_boxes with zero or one index.
     void set_highlighted_box(std::optional<std::size_t> box_index);
-    [[nodiscard]] std::optional<std::size_t> get_highlighted_box() const
-    {
-        return highlighted_box;
-    }
+    // The first highlighted box, if any.
+    [[nodiscard]] std::optional<std::size_t> get_highlighted_box() const;
 
-    // Shows a point as a small sphere in the highlight color (the seed point of the selected
-    // volumetric source), or nothing. Its radius is marker_size_fraction of the largest
-    // dimension of all the box regions. Kept when the scene is rebuilt.
-    void set_marker(std::optional<Real3> point);
-    [[nodiscard]] std::optional<Real3> get_marker() const
+    // Shows points as small spheres in the highlight color (the seed points of the selected
+    // volumetric sources). Their radius is marker_size_fraction of the largest dimension of all
+    // the box regions. Kept when the scene is rebuilt.
+    void set_markers(std::vector<Real3> points);
+    [[nodiscard]] const std::vector<Real3> &get_markers() const
     {
-        return marker_point;
+        return marker_points;
     }
+    // One point, or none: same as set_markers with zero or one point.
+    void set_marker(std::optional<Real3> point);
+    // The first marked point, if any.
+    [[nodiscard]] std::optional<Real3> get_marker() const;
 
     // Which boxes are drawn (default: all). The camera does not move.
     void set_box_visibility(BoxVisibility visibility);
@@ -154,9 +163,9 @@ class ParticlesPlaygroundPostProcessor
     vtkSmartPointer<vtkRenderer> renderer;
     vtkSmartPointer<vtkRenderWindow> render_window;
     vtkSmartPointer<vtkActor> highlight_actor;
-    vtkSmartPointer<vtkActor> marker_actor;
-    std::optional<Real3> marker_point;
-    std::optional<std::size_t> highlighted_box;
+    std::vector<vtkSmartPointer<vtkActor>> marker_actors;
+    std::vector<Real3> marker_points;
+    std::vector<std::size_t> highlighted_boxes; // valid indices, each once
     BoxVisibility box_visibility{BoxVisibility::all};
     // Axis titles first, then the tick labels in the order of ruler_label_priority()
     std::vector<RulerText> ruler_texts;

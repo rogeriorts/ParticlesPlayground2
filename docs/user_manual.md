@@ -147,6 +147,37 @@ default values** while reading the file, so the option is always complete:
   the window, opening another file or starting a new one asks whether to save
   them first.
 
+**Selecting several items.** In the project tree, `Ctrl`+click adds an item to
+the selection (or removes it), and `Shift`+click selects all the items between
+two. Then:
+
+- **Items of one kind** (only box regions, or only volumetric sources): the
+  Settings Editor shows them together, with the number selected in its title.
+  A field that has the same value in all of them shows it; a field whose values
+  differ shows **(several)**, a list shows nothing, and no "Defined by" or
+  "Seed point" choice is marked. **Changing a field changes that field in all
+  of them**, and only that field: for example a new dimension y changes the
+  dimension y of each box, and each box keeps its other values and the way it
+  is defined. The name cannot be changed for several items at once (names must
+  be different).
+- On a field that shows **(several)**, the arrows (and the mouse wheel and the
+  Up/Down keys) **move each item by one step from its own value**: for example
+  the up arrow on a center x that differs adds 0.1 to the center x of each box.
+  Typing a number sets that number in all of them.
+- A change is made in all the selected items or in none: if it would break a
+  rule in one of them (for example a dimension of 0, or a seed point outside
+  its box), nothing changes and the status bar says why.
+- **Items of different kinds** (for example a box region and a volumetric
+  source): the Settings Editor shows no settings, only a note. All of them are
+  shown in the 3D view.
+- **Delete** (the `Delete` key, the right-click menu or the Edit menu) deletes
+  all the selected box regions and volumetric sources at once. A box region
+  used by a volumetric source can be deleted together with that source.
+- The 3D view shows all the selected items: their box regions in red, and the
+  seed points of the selected sources.
+
+![Two box regions selected: the values they share, and (several) where they differ](images/ui_multiple_selection.png)
+
 **Menus and shortcuts**
 
 | Menu | Shortcut | What it does |
@@ -159,7 +190,7 @@ default values** while reading the file, so the option is always complete:
 | Edit > Add box region | `Ctrl+B` | add a box region (also: right-click **Regions**) |
 | Edit > Duplicate box region | `Ctrl+D` | copy the selected box region (also: right-click it) |
 | Edit > Add volumetric source | | add a volumetric source (also: right-click **Sources**) |
-| Edit > Delete box region (or Delete volumetric source) | `Delete` (in the project tree) | delete the selected box region or volumetric source (also: right-click it) |
+| Edit > Delete box region (or Delete volumetric source, or Delete N selected items) | `Delete` (in the project tree) | delete the selected box regions and volumetric sources (also: right-click them) |
 | View > Reset camera | `Ctrl+R` | see all the box regions again from the starting angle |
 | View > Session Log | | show or hide the Session Log panel |
 | View > Reset layout | | back to the starting sizes of the parts, with the Session Log shown |

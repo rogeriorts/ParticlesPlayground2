@@ -151,7 +151,8 @@ bool ParticlesPlaygroundPostProcessor::is_box_shown(std::size_t box_index) const
     const bool is_domain =
         solver.has_domain() &&
         solver.get_box_regions().at(box_index).get_name() == solver.get_domain().get_name();
-    return is_domain || highlighted_box == box_index;
+    return is_domain || std::find(highlighted_boxes.begin(), highlighted_boxes.end(), box_index) !=
+                            highlighted_boxes.end();
 }
 
 std::vector<std::size_t> ParticlesPlaygroundPostProcessor::get_shown_boxes() const
@@ -171,14 +172,15 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
 {
     renderer->RemoveAllViewProps();
     highlight_actor = nullptr;
-    marker_actor = nullptr;
+    marker_actors.clear();
     ruler_texts.clear();
 
     const auto &boxes = solver.get_box_regions();
-    if (highlighted_box.has_value() && *highlighted_box >= boxes.size())
-    {
-        highlighted_box.reset();
-    }
+    // Boxes that do not exist anymore are not highlighted
+    highlighted_boxes.erase(std::remove_if(highlighted_boxes.begin(), highlighted_boxes.end(),
+                                           [&boxes](std::size_t index)
+                                           { return index >= boxes.size(); }),
+                            highlighted_boxes.end());
     if (boxes.empty())
     {
         return;
@@ -285,7 +287,33 @@ void ParticlesPlaygroundPostProcessor::place_ruler_labels()
 
 void ParticlesPlaygroundPostProcessor::set_highlighted_box(std::optional<std::size_t> box_index)
 {
-    highlighted_box = box_index;
+    set_highlighted_boxes(box_index.has_value() ? std::vector<std::size_t>{*box_index}
+                                                : std::vector<std::size_t>{});
+}
+
+std::optional<std::size_t> ParticlesPlaygroundPostProcessor::get_highlighted_box() const
+{
+    if (highlighted_boxes.empty())
+    {
+        return std::nullopt;
+    }
+    return highlighted_boxes.front();
+}
+
+void ParticlesPlaygroundPostProcessor::set_highlighted_boxes(
+    const std::vector<std::size_t> &box_indices)
+{
+    // Keep the valid indices, each once, in the order given
+    const std::size_t box_count = solver.get_box_regions().size();
+    highlighted_boxes.clear();
+    for (const std::size_t index : box_indices)
+    {
+        if (index < box_count && std::find(highlighted_boxes.begin(), highlighted_boxes.end(),
+                                           index) == highlighted_boxes.end())
+        {
+            highlighted_boxes.push_back(index);
+        }
+    }
     if (box_visibility == BoxVisibility::all)
     {
         build_highlight();
@@ -298,19 +326,33 @@ void ParticlesPlaygroundPostProcessor::set_highlighted_box(std::optional<std::si
 
 void ParticlesPlaygroundPostProcessor::set_marker(std::optional<Real3> point)
 {
-    marker_point = point;
+    set_markers(point.has_value() ? std::vector<Real3>{*point} : std::vector<Real3>{});
+}
+
+std::optional<Real3> ParticlesPlaygroundPostProcessor::get_marker() const
+{
+    if (marker_points.empty())
+    {
+        return std::nullopt;
+    }
+    return marker_points.front();
+}
+
+void ParticlesPlaygroundPostProcessor::set_markers(std::vector<Real3> points)
+{
+    marker_points = std::move(points);
     build_marker();
 }
 
 void ParticlesPlaygroundPostProcessor::build_marker()
 {
-    if (marker_actor != nullptr)
+    for (const auto &actor : marker_actors)
     {
-        renderer->RemoveActor(marker_actor);
-        marker_actor = nullptr;
+        renderer->RemoveActor(actor);
     }
+    marker_actors.clear();
     const auto &boxes = solver.get_box_regions();
-    if (!marker_point.has_value() || boxes.empty())
+    if (marker_points.empty() || boxes.empty())
     {
         return;
     }
@@ -334,18 +376,22 @@ void ParticlesPlaygroundPostProcessor::build_marker()
     }
     const double size = std::max({upper.x - lower.x, upper.y - lower.y, upper.z - lower.z});
 
-    auto const sphere = vtkSmartPointer<vtkSphereSource>::New();
-    sphere->SetCenter(marker_point->x, marker_point->y, marker_point->z);
-    sphere->SetRadius(marker_size_fraction * size);
-    sphere->SetThetaResolution(24);
-    sphere->SetPhiResolution(24);
-    auto const mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
-    mapper->SetInputConnection(sphere->GetOutputPort());
-    marker_actor = vtkSmartPointer<vtkActor>::New();
-    marker_actor->SetMapper(mapper);
-    marker_actor->GetProperty()->SetColor(highlight_color.at(0), highlight_color.at(1),
-                                          highlight_color.at(2));
-    renderer->AddActor(marker_actor);
+    for (const Real3 &point : marker_points)
+    {
+        auto const sphere = vtkSmartPointer<vtkSphereSource>::New();
+        sphere->SetCenter(point.x, point.y, point.z);
+        sphere->SetRadius(marker_size_fraction * size);
+        sphere->SetThetaResolution(24);
+        sphere->SetPhiResolution(24);
+        auto const mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+        mapper->SetInputConnection(sphere->GetOutputPort());
+        auto actor = vtkSmartPointer<vtkActor>::New();
+        actor->SetMapper(mapper);
+        actor->GetProperty()->SetColor(highlight_color.at(0), highlight_color.at(1),
+                                       highlight_color.at(2));
+        renderer->AddActor(actor);
+        marker_actors.push_back(std::move(actor));
+    }
 }
 
 void ParticlesPlaygroundPostProcessor::set_box_visibility(BoxVisibility visibility)
@@ -363,13 +409,21 @@ void ParticlesPlaygroundPostProcessor::build_highlight()
     }
 
     const auto &boxes = solver.get_box_regions();
-    if (!highlighted_box.has_value() || *highlighted_box >= boxes.size())
+    std::vector<PlaygroundSmartBoxDefinition> highlighted;
+    for (const std::size_t index : highlighted_boxes)
     {
-        highlighted_box.reset();
+        if (index < boxes.size())
+        {
+            highlighted.push_back(boxes.at(index));
+        }
+    }
+    if (highlighted.empty())
+    {
         return;
     }
 
-    const BoxGeometry geometry = make_box_geometry({boxes.at(*highlighted_box)});
+    // All the highlighted boxes in one actor, like the other edges
+    const BoxGeometry geometry = make_box_geometry(highlighted);
     highlight_actor = make_edge_actor(geometry.edges);
     vtkProperty *property = highlight_actor->GetProperty();
     property->SetColor(highlight_color.at(0), highlight_color.at(1), highlight_color.at(2));

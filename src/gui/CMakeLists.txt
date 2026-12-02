@@ -1,3 +1,11 @@
+# Widgets of our own (tested with a QApplication, without showing a window)
+add_library(ppg_gui_widgets STATIC
+  mixed_value_spin_box.cpp
+  mixed_value_spin_box.h
+)
+target_include_directories(ppg_gui_widgets PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(ppg_gui_widgets PUBLIC Qt6::Widgets)
+
 # UI logic without Qt (tested without opening a window)
 add_library(ppg_gui_core STATIC
   configuration_document.cpp
@@ -19,6 +27,7 @@ add_executable(ppg_gui WIN32
 set_target_properties(ppg_gui PROPERTIES AUTOMOC ON)
 target_link_libraries(ppg_gui PRIVATE
   ppg_gui_core
+  ppg_gui_widgets
   ppg_postprocessor_lib
   Qt6::Widgets
   Qt6::OpenGLWidgets
