@@ -12,6 +12,7 @@ using nlohmann::json;
 // Json keys. option_keys() returns all of them, so keep this list complete.
 constexpr const char *key_project_name = "project_name";
 constexpr const char *key_box_regions = "box_regions";
+constexpr const char *key_name = "name";
 constexpr const char *key_center = "center";
 constexpr const char *key_dimensions = "dimensions";
 constexpr const char *key_lower_limit = "lower_limit";
@@ -27,8 +28,30 @@ Real3 read_real3(const json &j)
     return v;
 }
 
+// The name of a box is required, must be text, and must not be empty.
+std::string read_box_name(const json &j)
+{
+    if (!j.contains(key_name))
+    {
+        throw std::runtime_error("the box has no \"name\"");
+    }
+    const json &name_json = j.at(key_name);
+    if (!name_json.is_string())
+    {
+        throw std::runtime_error("\"name\" must be text");
+    }
+    auto name = name_json.get<std::string>();
+    if (name.empty())
+    {
+        throw std::runtime_error("\"name\" must not be empty");
+    }
+    return name;
+}
+
 PlaygroundSmartBoxDefinition read_box(const json &j)
 {
+    const std::string name = read_box_name(j);
+
     const bool has_center_form = j.contains(key_center) || j.contains(key_dimensions);
     const bool has_limits_form = j.contains(key_lower_limit) || j.contains(key_upper_limit);
 
@@ -39,6 +62,7 @@ PlaygroundSmartBoxDefinition read_box(const json &j)
     }
 
     PlaygroundSmartBoxDefinition box;
+    box.set_name(name);
     if (has_center_form)
     {
         box.set_center_and_dimensions(read_real3(j.at(key_center)),
@@ -52,12 +76,12 @@ PlaygroundSmartBoxDefinition read_box(const json &j)
 }
 } // namespace
 
-void ParticlesPlaygroundSolver::read_options(const std::filesystem::path &json_path)
+void ParticlesPlaygroundSolver::read_configuration_file(const std::filesystem::path &json_path)
 {
     std::ifstream file(json_path);
     if (!file.is_open())
     {
-        throw std::runtime_error("Could not open options file: " + json_path.string());
+        throw std::runtime_error("Could not open configuration file: " + json_path.string());
     }
 
     const json options = json::parse(file);
@@ -90,7 +114,7 @@ void ParticlesPlaygroundSolver::read_options(const std::filesystem::path &json_p
 std::vector<std::string> ParticlesPlaygroundSolver::option_keys()
 {
     return {
-        key_project_name, key_box_regions, key_center,
+        key_project_name, key_box_regions, key_name,        key_center,
         key_dimensions,   key_lower_limit, key_upper_limit,
     };
 }

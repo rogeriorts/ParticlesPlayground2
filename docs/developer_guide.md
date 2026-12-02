@@ -1,7 +1,7 @@
 # ParticlesPlayground2 — Developer Guide
 
 This guide explains how the project is organised, how the solver works, and
-how we write tests. For the user side (project files), see the
+how we write tests. For the user side (the configuration file), see the
 [User Manual](user_manual.md).
 
 ---
@@ -95,7 +95,7 @@ not done until the lint passes.
 5. **No C-style casts.** Use `static_cast` and friends.
 6. **Prefer `[[nodiscard]]`** on getters and functions whose result must be used.
 7. **Strong exception safety.** Do the work on local variables and assign to
-   members at the end, as `read_options` does.
+   members at the end, as `read_configuration_file` does.
 8. **Naming** (checked by clang-tidy): classes `CamelCase`; functions,
    variables, parameters, members and namespaces `snake_case`. Types shared
    with CUDA keep the original names (`Real`, `Real3`).
@@ -125,7 +125,7 @@ The central class is `ParticlesPlaygroundSolver`
 (`src/solver/particles_playground_solver.h`). It is the heart of the software:
 every feature will be reached through it.
 
-At this stage it has one job: **read the options file**. It currently holds:
+At this stage it has one job: **read the configuration file**. It currently holds:
 
 | Private attribute | Getter | From json |
 |---|---|---|
@@ -133,7 +133,7 @@ At this stage it has one job: **read the options file**. It currently holds:
 | `box_regions` (`std::vector<PlaygroundSmartBoxDefinition>`) | `get_box_regions()` | `"box_regions"` (optional list) |
 
 All attributes are private. Outside code reads them through `const` getters
-and changes them only through methods such as `read_options`.
+and changes them only through methods such as `read_configuration_file`.
 
 ### Basic types (`src/data/`)
 
@@ -148,18 +148,33 @@ and changes them only through methods such as `read_options`.
   and upper bounds consistent. Both setters throw `std::runtime_error` for
   non-positive sizes.
 
-In json a `Real3` is an object `{"x": .., "y": .., "z": ..}`. A box region uses
-`center` + `dimensions`, or `lower_limit` + `upper_limit`; giving both or
-neither is an error. Errors in a box are reported with its index, e.g.
-`box_regions[1]: ...`.
+In json a `Real3` is an object `{"x": .., "y": .., "z": ..}`. A box region has
+a required `name` and uses `center` + `dimensions`, or `lower_limit` +
+`upper_limit`; giving both or neither is an error. Errors in a box are reported
+with its index, e.g. `box_regions[1]: ...`.
+
+**Box names.** Each box stores its name as a `std::string`
+(`PlaygroundSmartBoxDefinition::set_name` / `get_name`). The class itself
+accepts any name (an unnamed box is allowed in code), but the configuration
+file reader requires `name` to be present, to be text, and not to be empty.
+Names are not required to be unique yet; if a feature starts to look boxes up by
+name, add that check in `read_configuration_file`.
+
+### Terminology
+
+- **Configuration file**: the `.json` file the user writes to define a
+  simulation. This is the only name we use for it, in code, comments, error
+  messages and docs (not "options file" or "project file").
+- **Option / key**: one setting in the configuration file, such as
+  `project_name` or `box_regions`.
 
 ### Workflow
 
 ```
- project .json file
+ configuration file (.json)
         │
         ▼
- ParticlesPlaygroundSolver::read_options(path)
+ ParticlesPlaygroundSolver::read_configuration_file(path)
         │   1. open the file         → throws std::runtime_error if it fails
         │   2. parse the json        → throws nlohmann::json::parse_error if malformed
         │   3. read each option      → throws nlohmann::json::out_of_range if a
@@ -180,7 +195,7 @@ Example of use:
 #include <solver/particles_playground_solver.h>
 
 ParticlesPlaygroundSolver solver;
-solver.read_options("my_project.json");
+solver.read_configuration_file("my_project.json");
 // solver.get_project_name() == "my_first_project"
 ```
 
@@ -199,7 +214,7 @@ solver.read_options("my_project.json");
 1. Add the **private** attribute and a `const` getter to `ParticlesPlaygroundSolver`.
 2. Add the json key as a constant in `particles_playground_solver.cpp` and to
    `ParticlesPlaygroundSolver::option_keys()`.
-3. Read it in `read_options` (use `.at(key)` for required options,
+3. Read it in `read_configuration_file` (use `.at(key)` for required options,
    `.value(key, default)` for optional ones).
 4. Write or extend a test (see section 5).
 5. Document it in the user manual, writing the key in code format
@@ -229,12 +244,12 @@ with the feature.
 ### Where tests live
 
 - One file per test topic: `tests/test_<topic>.cpp`, for example
-  `tests/test_json_read_options.cpp` and `tests/test_json_read_box_regions.cpp`.
+  `tests/test_read_configuration_file.cpp` and `tests/test_json_read_box_regions.cpp`.
 - Register the file in the `TESTS_LIST` of `tests/CMakeLists.txt`:
 
   ```cmake
   list(APPEND TESTS_LIST
-    test_json_read_options
+    test_read_configuration_file
     test_my_new_topic
   )
   ```
@@ -260,7 +275,7 @@ TEST_CASE("solver reads project_name from a json file")
 
     // 2. Act: call the code under test
     ParticlesPlaygroundSolver solver;
-    solver.read_options(json_path);
+    solver.read_configuration_file(json_path);
 
     // 3. Check
     CHECK(solver.get_project_name() == "my_first_project");
@@ -270,7 +285,7 @@ TEST_CASE("solver reads project_name from a json file")
 ### Guidelines
 
 - **Name tests as sentences** that say the expected behaviour:
-  `"solver throws when the options file does not exist"`.
+  `"solver throws when the configuration file does not exist"`.
 - **Tests create their own input.** A test that needs a json file writes it
   itself, then removes it. Use `std::filesystem::temp_directory_path()` for
   scratch files so the repository stays clean.
@@ -290,7 +305,7 @@ TEST_CASE("solver reads project_name from a json file")
 ```powershell
 ctest --preset release                       # all tests
 ctest --preset release -R "project_name"     # tests whose name matches
-build\release\tests\test_json_read_options.exe   # run one test file directly
+build\release\tests\test_read_configuration_file.exe   # run one test file directly
 ```
 
 The executable accepts Catch2 options, e.g. `--list-tests` or `-s` to show

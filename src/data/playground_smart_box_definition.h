@@ -2,6 +2,8 @@
 
 #include <data/math_operations.h>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 // Axis-aligned box region. Based on PlaygroundSmartBoxDefinition of the original
 // ParticlesPlayground: it can be defined by center + dimensions, or by lower + upper
@@ -9,6 +11,17 @@
 class PlaygroundSmartBoxDefinition
 {
   public:
+    // Name that identifies the box (set from the "name" key of the configuration file).
+    void set_name(std::string new_name)
+    {
+        name = std::move(new_name);
+    }
+
+    [[nodiscard]] const std::string &get_name() const
+    {
+        return name;
+    }
+
     [[nodiscard]] bool get_is_defined() const
     {
         return is_defined;
@@ -61,6 +74,7 @@ class PlaygroundSmartBoxDefinition
     }
 
   private:
+    std::string name;
     Real3 box_center{0, 0, 0};
     Real3 box_dimensions{0, 0, 0};
     Real3 box_lower_bounds{0, 0, 0};

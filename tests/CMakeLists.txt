@@ -1,7 +1,7 @@
 include(Catch)
 
 list(APPEND TESTS_LIST
-  test_json_read_options
+  test_read_configuration_file
   test_json_read_box_regions
   test_docs_cover_options
 )
