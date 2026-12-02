@@ -8,6 +8,8 @@ list(APPEND TESTS_LIST
   test_examples_are_valid
   test_configuration_edit_and_write
   test_configuration_document
+  test_configuration_read_report
+  test_session_log
 )
 
 foreach(test IN LISTS TESTS_LIST)

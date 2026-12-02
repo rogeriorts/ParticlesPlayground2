@@ -2,6 +2,8 @@
 add_library(ppg_gui_core STATIC
   configuration_document.cpp
   configuration_document.h
+  session_log.cpp
+  session_log.h
 )
 target_include_directories(ppg_gui_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(ppg_gui_core PUBLIC ppg_configuration)

@@ -19,7 +19,7 @@ namespace
 {
 // Size of the window in the pictures of the user manual
 constexpr int manual_screenshot_width = 1500;
-constexpr int manual_screenshot_height = 760;
+constexpr int manual_screenshot_height = 980;
 
 int run(int argc, char **argv)
 {
@@ -47,6 +47,7 @@ int run(int argc, char **argv)
         {
             window.setAttribute(Qt::WA_ShowWithoutActivating); // do not take the focus
             window.resize(manual_screenshot_width, manual_screenshot_height);
+            window.start_session_log(false); // shown in the pictures, no log file
             window.show();
             if (!window.open_file(arguments.at(3)))
             {
@@ -56,6 +57,7 @@ int run(int argc, char **argv)
             return window.save_manual_screenshots(arguments.at(2)) ? 0 : 1;
         }
 
+        window.start_session_log(true);
         if (arguments.size() > 1)
         {
             window.open_file(arguments.at(1));

@@ -336,7 +336,9 @@ solver.read_configuration_file("my_project.json");
    and to `ParticlesPlaygroundConfiguration::option_keys()`.
 3. Read it in `read_file` (use `.at(key)` for required options) **and write it
    in `write_file`**. The round-trip test catches a key that is read but not
-   written.
+   written. **Report it** in the `ConfigurationReadReport` (a `found` line with
+   what it holds, `absent` when an optional key is not in the file, and record
+   errors with `fail(depth, key, message)`), so the session log shows it.
 4. Copy it into the solver in `ParticlesPlaygroundSolver::set_configuration` if
    the solver needs it.
 5. Write or extend a test (see section 5; its files go in `tests/<test name>/`),
@@ -571,6 +573,47 @@ the clicks go to that window and its content ends up in the pictures. **After yo
 change the window, run it again** so the manual shows the window as it is. If
 you add a screenshot, add it to the script (not by hand), so all the pictures
 can always be made again.
+
+### The session log
+
+What the window did since it was opened, as readable text: the **Session Log**
+panel (a `QDockWidget` at the bottom with a read-only `QPlainTextEdit` in a
+fixed-width font, toggled by View > Session Log) and a log file per session in
+`%LOCALAPPDATA%\ParticlesPlayground2\logs\session_<date>_<time>.log`.
+
+```
+read_file(path, report) ──fills──▶ ConfigurationReadReport ──format_read_report()──▶ text
+     (src/configuration)            file, file_read,                (src/configuration)
+                                    keys (depth, key, status, detail),
+                                    added_defaults, error
+                                                        │
+                    SessionLog (src/gui, no Qt) ◀───────┘
+                    session_started / file_opened / event
+                         ├── its text (get_text)
+                         ├── the log file (appended and flushed at every entry)
+                         └── a listener: the Session Log panel of MainWindow
+```
+
+- **`ConfigurationReadReport`** (`configuration_read_report.h`) is filled by
+  `ParticlesPlaygroundConfiguration::read_file(path, report)` **as it reads**,
+  so after an error it still holds every key read before it, then an `error`
+  line. Step 1 is opening and parsing the file (`file_read`), step 2 the keys
+  in the order of the project tree (status `found`, `not_in_file`, `added`,
+  `error`), step 3 the result. A box is described in the form it was written
+  (`center (...), dimensions (...)` or `lower_limit (...), upper_limit (...)`).
+- **`format_read_report(report)`** aligns the key, status and detail columns
+  (the key column fits the longest key, from 24 to 40 characters) and writes
+  the three steps. It is plain text, so tests compare it directly.
+- **`SessionLog`** (`src/gui/session_log.h`) adds the time (`[14:07:21]`) and a
+  header. Its clock is injected, so tests use a fixed time. The window calls
+  `start_session_log(true)` at start-up (the `--manual-screenshots` mode passes
+  `false`: no log file), then logs every `open_file` (also when it fails, before
+  the message box), saves, new configurations, refused edits (`show_error`) and
+  the end of the session.
+- Tests: `test_configuration_read_report` (data in
+  `tests/test_configuration_read_report/`: complete file, missing visualization
+  settings, only `project_name`, a bad box, no `project_name`, broken json) and
+  `test_session_log`.
 
 ### Keeping the docs in sync (automatic checks)
 

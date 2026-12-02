@@ -1,4 +1,6 @@
 add_library(ppg_configuration STATIC
+  configuration_read_report.cpp
+  configuration_read_report.h
   particles_playground_configuration.cpp
   particles_playground_configuration.h
   ../data/math_operations.h

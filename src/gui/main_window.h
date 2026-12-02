@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <gui/configuration_document.h>
+#include <gui/session_log.h>
 #include <memory>
 #include <postprocessor/particles_playground_post_processor.h>
 
@@ -16,6 +17,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QMenu;
+class QPlainTextEdit;
 class QPoint;
 class QRadioButton;
 class QSpinBox;
@@ -67,6 +69,10 @@ class MainWindow : public QMainWindow
     // written.
     bool save_manual_screenshots(const QString &folder);
 
+    // Starts the session log: its header, and (when write_file is true) a log file for this
+    // session in %LOCALAPPDATA%\ParticlesPlayground2\logs. Call once, before opening a file.
+    void start_session_log(bool write_file);
+
   protected:
     void closeEvent(QCloseEvent *event) override;
 
@@ -78,6 +84,7 @@ class MainWindow : public QMainWindow
     QWidget *build_project_page();
     QWidget *build_domain_page();
     QWidget *build_box_page();
+    QWidget *build_session_log_panel();
 
     // --- files ------------------------------------------------------------------
     void new_file();
@@ -119,6 +126,9 @@ class MainWindow : public QMainWindow
     void show_error(const QString &message);
 
     ConfigurationDocument document;
+    SessionLog session_log;
+    QPlainTextEdit *log_view{nullptr};
+    QAction *show_log_action{nullptr};
 
     QVTKOpenGLNativeWidget *view{nullptr};
     std::unique_ptr<ParticlesPlaygroundPostProcessor> post_processor;

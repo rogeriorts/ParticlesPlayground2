@@ -65,6 +65,7 @@ The window has three parts, from left to right:
 |---|---|
 | **Project tree** | the contents of the configuration file, as a tree. Click an item to edit it |
 | **Settings Editor** | the settings of the item selected in the project tree, in two groups: **Simulation Settings** (top) and **Visualization Settings** (bottom) |
+| **Session Log** (bottom) | what happened since the window was opened: each configuration file opened, checked key by key (see "The Session Log" below), saves, and changes that were not applied |
 | **3D view** | the **domain** box with its ruler (always), and the **selected box region** with thick red edges. The other box regions are not drawn, so the view stays clear; click one in the project tree to see it |
 
 The **status bar** at the bottom says what happened, and, in red, why a change
@@ -149,8 +150,65 @@ default values** while reading the file, so the option is always complete:
 | Edit > Duplicate box region | `Ctrl+D` | copy the selected box region (also: right-click it) |
 | Edit > Delete box region | `Delete` (in the project tree) | delete the selected box region (also: right-click it) |
 | View > Reset camera | `Ctrl+R` | see all the box regions again from the starting angle |
+| View > Session Log | | show or hide the Session Log panel |
 
 The mouse controls of the 3D view are the same as in section 7.
+
+**The Session Log.** Every time a configuration file is opened (from the
+command line or with File > Open), the window checks it and writes in the
+**Session Log** panel, step by step, what it read:
+
+1. **Read the file**: the file exists and is valid JSON.
+2. **Check the keys**: one line per key of every item, in the order of the
+   project tree, with its status:
+
+   | Status | Meaning |
+   |---|---|
+   | `found` | the key is in the file; the line shows what it holds |
+   | `absent` | an optional key that is not in the file; its default is used (for example no box regions, or no domain) |
+   | `ADDED` | a visualization setting missing from the file, added with its default value (section 3, "Options that must have visualization settings") |
+   | `ERROR` | the key is wrong; the reading stops there and the line says why (the rules are in section 5) |
+3. **Result**: whether the configuration was loaded, which optional keys were
+   absent and which settings were added.
+
+Saving, starting a new configuration and changes that are not applied are also
+written, one line each, with the time. For example, opening a file that has no
+`visualization_settings` in its domain:
+
+```text
+══════════════════════════════════════════════════════════════════════════════
+ ParticlesPlayground2 session log
+ Started   2026-12-02 14:07:21
+ Log file  C:\Users\<you>\AppData\Local\ParticlesPlayground2\logs\session_2026-12-02_14-07-21.log
+══════════════════════════════════════════════════════════════════════════════
+
+[14:07:21] Open configuration file
+           C:\repos\ParticlesPlayground2\tmp\dam_break_3d_old.json
+──────────────────────────────────────────────────────────────────────────────
+  Step 1  Read the file ........................ ok
+  Step 2  Check the keys ....................... ok
+          project_name              found    "dam_break_3d"
+          box_regions               found    3 box regions
+            [0] tank                found    lower_limit (-0.02, -0.02, -0.02), upper_limit (1.62, 0.82, 0.42)
+            [1] water column        found    lower_limit (0, 0, 0), upper_limit (0.4, 0.6, 0.4)
+            [2] obstacle            found    center (1, 0.1, 0.2), dimensions (0.1, 0.2, 0.1)
+          domain                    found
+            box_region              found    "tank"
+            visualization_settings  ADDED    was missing: added with default values
+              ruler_divisions       ADDED    10 (default)
+  Step 3  Result
+          The configuration was loaded (9 keys checked).
+          1 missing visualization setting was added with the default value:
+            - domain > visualization_settings > ruler_divisions = 10
+          They are not in the file yet: save to write them.
+  => Opened.
+```
+
+The same text is saved in a log file, one per session, in
+`%LOCALAPPDATA%\ParticlesPlayground2\logs` (its full name is at the top of the
+log). Hide or show the panel with **View > Session Log**; you can also drag it
+to another side of the window. If a file cannot be opened, the message box says
+why and the Session Log shows up to which key it was read.
 
 **About saved files.** The window writes the keys in a fixed order
 (`project_name`, `domain`, `box_regions`), indented, with each box in the form
@@ -387,9 +445,10 @@ the window (File > Open) show them when they read the file.
 | Problem | What you see | Fix |
 |---|---|---|
 | File path is wrong, or the file does not exist | Error: `Could not open configuration file: <path>` | Check the path and the file name. |
-| `project_name` is missing | A json error saying the key was not found | Add the `"project_name"` line. |
+| `project_name` is missing | `"project_name" is missing: every configuration file needs one` | Add the `"project_name"` line. |
 | Missing or extra comma, missing quote or brace | A json parse error | Compare your file with the minimal example. |
-| `project_name` is not text, e.g. `"project_name": 5` | A json type error | Put the value in double quotes. |
+| `project_name` is not text, e.g. `"project_name": 5` | `"project_name" must be text` | Put the value in double quotes. |
+| `box_regions` is not a list, e.g. `"box_regions": { ... }` | `"box_regions" must be a list: [ { ... }, { ... } ]` | Put the boxes inside square brackets `[ ... ]`. |
 | A box has no `name` | `box_regions[<n>]: the box has no "name"` | Add a `"name"` to the box. `<n>` is the position of the box, starting at 0. |
 | Two boxes have the same `name` | `box_regions[<n>]: the name "<name>" is already used by box_regions[<m>]` | Rename one of the two boxes. |
 | `box_region` names a box that does not exist (or the case is different, e.g. `"Tank"` for `"tank"`) | `domain: there is no box named "<name>" in box_regions` | Use the exact name of one of the boxes. |

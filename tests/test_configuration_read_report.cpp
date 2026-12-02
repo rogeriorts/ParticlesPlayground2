@@ -1,0 +1,193 @@
+#include <configuration/configuration_read_report.h>
+#include <configuration/particles_playground_configuration.h>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+// this include must be the last one
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+// PPG_TEST_DATA_DIR (tests/test_configuration_read_report/) is set by tests/CMakeLists.txt
+
+namespace fs = std::filesystem;
+using Catch::Matchers::ContainsSubstring;
+
+namespace
+{
+fs::path data(const std::string &name)
+{
+    return fs::path(PPG_TEST_DATA_DIR) / name;
+}
+
+// Reads a file of this test; the report is returned also when reading fails.
+ConfigurationReadReport report_of(const std::string &name)
+{
+    ConfigurationReadReport report;
+    try
+    {
+        (void)ParticlesPlaygroundConfiguration::read_file(data(name), report);
+    }
+    catch (const std::exception &error)
+    {
+        // a failed reading is always visible in the report
+        CHECK(!succeeded(report));
+        CHECK(report.error == error.what());
+    }
+    return report;
+}
+
+const ReportLine *find_key(const ConfigurationReadReport &report, const std::string &key)
+{
+    for (const ReportLine &line : report.keys)
+    {
+        if (line.key == key)
+        {
+            return &line;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("the report of a complete file lists every key of every item, in tree order")
+{
+    const ConfigurationReadReport report = report_of("complete.json");
+    REQUIRE(succeeded(report));
+    CHECK(report.file == data("complete.json").string());
+    CHECK(report.added_defaults.empty());
+
+    // project_name, box_regions with 3 boxes, domain with its keys
+    std::vector<std::string> keys;
+    std::vector<int> depths;
+    for (const ReportLine &line : report.keys)
+    {
+        keys.push_back(line.key);
+        depths.push_back(line.depth);
+        CHECK(line.status == KeyStatus::found);
+    }
+    CHECK(keys == std::vector<std::string>{
+                      "project_name", "box_regions", "[0] tank", "[1] water column", "[2] obstacle",
+                      "domain", "box_region", "visualization_settings", "ruler_divisions"});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 2});
+
+    CHECK(find_key(report, "project_name")->detail == "\"dam_break_3d\"");
+    CHECK(find_key(report, "box_regions")->detail == "3 box regions");
+    CHECK(find_key(report, "[0] tank")->detail ==
+          "lower_limit (-0.02, -0.02, -0.02), upper_limit (1.62, 0.82, 0.42)");
+    CHECK(find_key(report, "[2] obstacle")->detail ==
+          "center (1, 0.1, 0.2), dimensions (0.1, 0.2, 0.1)");
+    CHECK(find_key(report, "box_region")->detail == "\"tank\"");
+    CHECK(find_key(report, "ruler_divisions")->detail == "10");
+}
+
+TEST_CASE("missing visualization settings are reported as added, with their default value")
+{
+    const ConfigurationReadReport report = report_of("missing_visualization_settings.json");
+    REQUIRE(succeeded(report));
+
+    const ReportLine *settings = find_key(report, "visualization_settings");
+    REQUIRE(settings != nullptr);
+    CHECK(settings->status == KeyStatus::added);
+    const ReportLine *divisions = find_key(report, "ruler_divisions");
+    REQUIRE(divisions != nullptr);
+    CHECK(divisions->status == KeyStatus::added);
+    CHECK(divisions->detail == "10 (default)");
+    CHECK(report.added_defaults ==
+          std::vector<std::string>{"domain > visualization_settings > ruler_divisions = 10"});
+}
+
+TEST_CASE("optional keys that are not in the file are reported as absent")
+{
+    const ConfigurationReadReport report = report_of("only_project_name.json");
+    REQUIRE(succeeded(report));
+    REQUIRE(report.keys.size() == 3);
+    CHECK(report.keys.at(1).key == "box_regions");
+    CHECK(report.keys.at(1).status == KeyStatus::not_in_file);
+    CHECK(report.keys.at(2).key == "domain");
+    CHECK(report.keys.at(2).status == KeyStatus::not_in_file);
+}
+
+TEST_CASE("the report stops at the key that is wrong, and says why")
+{
+    SECTION("a box with a size of 0: the boxes before it are reported, then the error")
+    {
+        const ConfigurationReadReport report = report_of("bad_second_box.json");
+        CHECK(report.file_read);
+        CHECK(!succeeded(report));
+        REQUIRE(report.keys.size() == 4);
+        CHECK(report.keys.at(2).key == "[0] good");
+        CHECK(report.keys.at(2).status == KeyStatus::found);
+        CHECK(report.keys.at(3).key == "[1] flat");
+        CHECK(report.keys.at(3).status == KeyStatus::error);
+        CHECK_THAT(report.error, ContainsSubstring("box_regions[1]"));
+    }
+    SECTION("no project_name")
+    {
+        const ConfigurationReadReport report = report_of("no_project_name.json");
+        REQUIRE(report.keys.size() == 1);
+        CHECK(report.keys.at(0).status == KeyStatus::error);
+        CHECK(report.error == "\"project_name\" is missing: every configuration file needs one");
+    }
+    SECTION("not valid json: step 1 fails")
+    {
+        const ConfigurationReadReport report = report_of("not_json.json");
+        CHECK(!report.file_read);
+        CHECK(report.keys.empty());
+        CHECK_THAT(report.error, ContainsSubstring("parse error"));
+    }
+    SECTION("a file that does not exist: step 1 fails")
+    {
+        const ConfigurationReadReport report = report_of("does_not_exist.json");
+        CHECK(!report.file_read);
+        CHECK_THAT(report.error, ContainsSubstring("Could not open configuration file"));
+    }
+}
+
+TEST_CASE("the formatted report has the three steps and aligned columns")
+{
+    const std::string text = format_read_report(report_of("missing_visualization_settings.json"));
+
+    CHECK_THAT(text, ContainsSubstring("  Step 1  Read the file ...."));
+    CHECK_THAT(text, ContainsSubstring(" ok\n"));
+    CHECK_THAT(text, ContainsSubstring("  Step 2  Check the keys"));
+    CHECK_THAT(text, ContainsSubstring("  Step 3  Result"));
+    CHECK_THAT(text, ContainsSubstring("ADDED"));
+    CHECK_THAT(text, ContainsSubstring("- domain > visualization_settings > ruler_divisions = 10"));
+    CHECK_THAT(text, ContainsSubstring("save to write them"));
+
+    // the status column starts at the same place on every key line
+    std::size_t status_column = std::string::npos;
+    std::size_t start = 0;
+    while (start < text.size())
+    {
+        const std::size_t end = text.find('\n', start);
+        const std::string line = text.substr(start, end - start);
+        for (const char *status : {"found", "ADDED"})
+        {
+            const std::size_t at = line.find(std::string(status));
+            if (at != std::string::npos && line.find("Step") == std::string::npos)
+            {
+                if (status_column == std::string::npos)
+                {
+                    status_column = at;
+                }
+                CHECK(at == status_column);
+            }
+        }
+        start = end + 1;
+    }
+    CHECK(status_column != std::string::npos);
+}
+
+TEST_CASE("the formatted report of a failed reading says the file was not opened")
+{
+    const std::string not_json = format_read_report(report_of("not_json.json"));
+    CHECK_THAT(not_json, ContainsSubstring("Read the file"));
+    CHECK_THAT(not_json, ContainsSubstring("FAILED"));
+    CHECK_THAT(not_json, ContainsSubstring("The file was not opened"));
+
+    const std::string bad_box = format_read_report(report_of("bad_second_box.json"));
+    CHECK_THAT(bad_box, ContainsSubstring("ERROR"));
+    CHECK_THAT(bad_box, ContainsSubstring("Not opened: box_regions[1]"));
+}

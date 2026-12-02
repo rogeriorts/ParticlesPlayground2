@@ -1,5 +1,6 @@
 #pragma once
 
+#include <configuration/configuration_read_report.h>
 #include <cstddef>
 #include <data/playground_smart_box_definition.h>
 #include <filesystem>
@@ -35,6 +36,12 @@ class ParticlesPlaygroundConfiguration
     // `added_defaults` is only changed when the file is read without error.
     [[nodiscard]] static ParticlesPlaygroundConfiguration
     read_file(const std::filesystem::path &json_path, std::vector<std::string> &added_defaults);
+    // Same, and writes in `report`, step by step, what was read: every key of every item with
+    // its status (found, absent, added with its default value, or the error that stopped the
+    // reading). The report is filled also when reading fails, up to the error; the session log
+    // of the window prints it with format_read_report().
+    [[nodiscard]] static ParticlesPlaygroundConfiguration
+    read_file(const std::filesystem::path &json_path, ConfigurationReadReport &report);
 
     // The options (top-level keys, i.e. items of the project tree) that MUST have visualization
     // settings: when one of them is in a configuration file, its "visualization_settings" is

@@ -26,6 +26,8 @@ class ConfigurationDocument
     // default values (get_added_defaults() lists them) and the document is modified, so that
     // saving writes them into the file.
     void open(const std::filesystem::path &json_path);
+    // Same, and fills `report` with what was read, step by step (also when it fails).
+    void open(const std::filesystem::path &json_path, ConfigurationReadReport &report);
     // What the last open() added with default values (empty if nothing was missing).
     [[nodiscard]] const std::vector<std::string> &get_added_defaults() const
     {

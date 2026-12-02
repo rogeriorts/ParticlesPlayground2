@@ -4,6 +4,11 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDir>
+#include <QDockWidget>
+#include <QFontDatabase>
+#include <QPlainTextEdit>
+#include <QStandardPaths>
+#include <QTextCursor>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -51,6 +56,7 @@ constexpr int tree_width = 220;
 constexpr int settings_editor_width = 400;
 constexpr int view_width = 1000;
 constexpr int window_height = 820;
+constexpr int log_panel_height = 220;
 constexpr int spin_box_decimals = 6;
 constexpr double spin_box_limit = 1.0e6;
 constexpr double spin_box_step = 0.1;
@@ -196,7 +202,20 @@ MainWindow::MainWindow(QWidget *parent)
     splitter->setStretchFactor(2, 1);
     splitter->setSizes({tree_width, settings_editor_width, view_width});
     setCentralWidget(splitter);
-    resize(tree_width + settings_editor_width + view_width, window_height);
+
+    // Session Log at the bottom: what was read from each file, step by step, and what happened
+    auto *log_dock = new QDockWidget(tr("Session Log"), this);
+    log_dock->setObjectName(QStringLiteral("session_log"));
+    log_dock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+    log_dock->setWidget(build_session_log_panel());
+    addDockWidget(Qt::BottomDockWidgetArea, log_dock);
+    resizeDocks({log_dock}, {log_panel_height}, Qt::Vertical);
+    show_log_action->setCheckable(true);
+    show_log_action->setChecked(true);
+    connect(show_log_action, &QAction::toggled, log_dock, &QDockWidget::setVisible);
+    connect(log_dock, &QDockWidget::visibilityChanged, show_log_action, &QAction::setChecked);
+
+    resize(tree_width + settings_editor_width + view_width, window_height + log_panel_height);
 
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
@@ -258,6 +277,8 @@ void MainWindow::build_menus()
                 post_processor->reset_camera();
                 view->renderWindow()->Render();
             });
+    view_menu->addSeparator();
+    show_log_action = view_menu->addAction(tr("Session &Log"));
 }
 
 QWidget *MainWindow::build_project_tree()
@@ -401,20 +422,27 @@ void MainWindow::new_file()
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     show_status(tr("New configuration."));
+    session_log.event("New configuration (untitled)");
 }
 
 bool MainWindow::open_file(const QString &path)
 {
+    ConfigurationReadReport report;
+    // The full path, so the session log and the title say exactly which file it is
+    const QString full_path = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
     try
     {
-        document.open(to_path(path));
+        document.open(to_path(full_path), report);
     }
     catch (const std::exception &error)
     {
+        session_log.file_opened(report); // step by step, up to the error
         QMessageBox::warning(this, tr("Could not open the configuration file"),
-                             tr("%1\n\n%2").arg(path, to_qstring(error.what())));
+                             tr("%1\n\n%2\n\nThe Session Log shows the details.")
+                                 .arg(path, to_qstring(error.what())));
         return false;
     }
+    session_log.file_opened(report);
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     if (document.get_added_defaults().empty())
@@ -464,12 +492,14 @@ bool MainWindow::save()
     }
     catch (const std::exception &error)
     {
+        session_log.event(std::string("Could not save: ") + error.what());
         QMessageBox::warning(this, tr("Could not save the configuration file"),
                              to_qstring(error.what()));
         return false;
     }
     update_title();
     show_status(tr("Saved %1").arg(to_qstring(document.get_file_path())));
+    session_log.event("Saved " + document.get_file_path().string());
     return true;
 }
 
@@ -495,12 +525,14 @@ bool MainWindow::save_as()
     }
     catch (const std::exception &error)
     {
+        session_log.event(std::string("Could not save: ") + error.what());
         QMessageBox::warning(this, tr("Could not save the configuration file"),
                              to_qstring(error.what()));
         return false;
     }
     update_title();
     show_status(tr("Saved %1").arg(path));
+    session_log.event("Saved as " + document.get_file_path().string());
     return true;
 }
 
@@ -525,6 +557,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (confirm_discard_changes())
     {
+        session_log.event("Session ended");
         event->accept();
     }
     else
@@ -937,4 +970,40 @@ void MainWindow::show_error(const QString &message)
 {
     statusBar()->setStyleSheet(QStringLiteral("color: #b00020; font-weight: bold;"));
     statusBar()->showMessage(tr("Not applied: %1").arg(message), status_message_milliseconds);
+    session_log.event("Not applied: " + message.toStdString());
+}
+
+QWidget *MainWindow::build_session_log_panel()
+{
+    log_view = new QPlainTextEdit(this);
+    log_view->setReadOnly(true);
+    log_view->setLineWrapMode(QPlainTextEdit::NoWrap); // the columns stay aligned
+    log_view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    // Each new entry is added at the end and scrolled into view
+    session_log.set_listener(
+        [this](const std::string &entry)
+        {
+            log_view->moveCursor(QTextCursor::End);
+            log_view->insertPlainText(QString::fromStdString(entry));
+            log_view->ensureCursorVisible();
+        });
+    return log_view;
+}
+
+void MainWindow::start_session_log(bool write_file)
+{
+    if (write_file)
+    {
+        // One file per session in %LOCALAPPDATA%\ParticlesPlayground2\logs
+        const QString folder =
+            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+            QStringLiteral("/logs");
+        if (QDir().mkpath(folder))
+        {
+            const QString file =
+                QDir(folder).filePath(QString::fromStdString(session_log.session_file_name()));
+            (void)session_log.set_file(to_path(QDir::toNativeSeparators(file)));
+        }
+    }
+    session_log.session_started("ParticlesPlayground2");
 }

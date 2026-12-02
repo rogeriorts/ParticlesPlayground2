@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
@@ -157,6 +160,30 @@ PlaygroundSmartBoxDefinition read_box(const json &j)
     return box;
 }
 
+// --- describing (for the read report) -----------------------------------------
+
+// "(-0.02, 0, 1.5)": up to 6 significant digits, always with a dot
+std::string describe_real3(const Real3 &v)
+{
+    std::ostringstream text;
+    text.imbue(std::locale::classic());
+    text << std::setprecision(6) << '(' << v.x << ", " << v.y << ", " << v.z << ')';
+    return text.str();
+}
+
+// The box as it is written in the file: "center (...), dimensions (...)" or
+// "lower_limit (...), upper_limit (...)"
+std::string describe_box(const PlaygroundSmartBoxDefinition &box)
+{
+    if (box.get_definition_mode() == BoxDefinitionMode::center_and_dimensions)
+    {
+        return std::string(key_center) + " " + describe_real3(box.get_box_center()) + ", " +
+               key_dimensions + " " + describe_real3(box.get_box_dimensions());
+    }
+    return std::string(key_lower_limit) + " " + describe_real3(box.get_box_lower_bounds()) + ", " +
+           key_upper_limit + " " + describe_real3(box.get_box_upper_bounds());
+}
+
 // --- writing -----------------------------------------------------------------
 
 ordered_json write_real3(const Real3 &v)
@@ -212,80 +239,204 @@ ParticlesPlaygroundConfiguration
 ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_path,
                                             std::vector<std::string> &added_defaults)
 {
-    std::ifstream file(json_path);
-    if (!file.is_open())
-    {
-        throw std::runtime_error("Could not open configuration file: " + json_path.string());
-    }
-    json options = json::parse(file);
-    // Validation step: the options that must have visualization settings get the missing ones
-    std::vector<std::string> added = complete_visualization_settings(options);
+    ConfigurationReadReport report;
+    ParticlesPlaygroundConfiguration configuration = read_file(json_path, report);
+    added_defaults = std::move(report.added_defaults); // only when the whole file was read
+    return configuration;
+}
 
-    ParticlesPlaygroundConfiguration configuration;
-    configuration.set_project_name(options.at(key_project_name).get<std::string>());
-
-    if (options.contains(key_box_regions))
+ParticlesPlaygroundConfiguration
+ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_path,
+                                            ConfigurationReadReport &report)
+{
+    report = ConfigurationReadReport{};
+    report.file = json_path.string();
+    // Records a wrong key in the report, then stops the reading with that message
+    const auto fail = [&report](int depth, const std::string &key, const std::string &message)
     {
-        const json &boxes_json = options.at(key_box_regions);
-        for (std::size_t i = 0; i < boxes_json.size(); ++i)
+        report.keys.push_back({depth, key, KeyStatus::error, message});
+        throw std::runtime_error(message);
+    };
+
+    try
+    {
+        // --- step 1: the file is there and is valid json ---------------------------
+        std::ifstream file(json_path);
+        if (!file.is_open())
         {
+            throw std::runtime_error("Could not open configuration file: " + json_path.string());
+        }
+        json options = json::parse(file);
+        report.file_read = true;
+
+        // --- validation: the options that must have visualization settings get the missing
+        // ones, with their default values ------------------------------------------------
+        std::vector<std::string> options_without_settings;
+        for (const std::string &option : options_with_visualization_settings())
+        {
+            if (options.contains(option) && options.at(option).is_object() &&
+                !options.at(option).contains(key_visualization_settings))
+            {
+                options_without_settings.push_back(option);
+            }
+        }
+        report.added_defaults = complete_visualization_settings(options);
+        const auto was_added = [&report](const std::string &option, const std::string &setting)
+        {
+            const std::string prefix =
+                option + " > " + key_visualization_settings + " > " + setting + " = ";
+            return std::any_of(report.added_defaults.begin(), report.added_defaults.end(),
+                               [&prefix](const std::string &line)
+                               { return line.rfind(prefix, 0) == 0; });
+        };
+
+        // --- step 2: every key, in the order of the project tree --------------------
+        ParticlesPlaygroundConfiguration configuration;
+
+        if (!options.contains(key_project_name))
+        {
+            fail(0, key_project_name,
+                 "\"project_name\" is missing: every configuration file needs one");
+        }
+        if (!options.at(key_project_name).is_string())
+        {
+            fail(0, key_project_name, "\"project_name\" must be text");
+        }
+        configuration.set_project_name(options.at(key_project_name).get<std::string>());
+        report.keys.push_back({
+            0,
+            key_project_name,
+            KeyStatus::found,
+            "\"" + configuration.get_project_name() + "\"",
+        });
+
+        if (options.contains(key_box_regions))
+        {
+            const json &boxes_json = options.at(key_box_regions);
+            if (!boxes_json.is_array())
+            {
+                fail(0, key_box_regions, "\"box_regions\" must be a list: [ { ... }, { ... } ]");
+            }
+            report.keys.push_back({
+                0,
+                key_box_regions,
+                KeyStatus::found,
+                std::to_string(boxes_json.size()) +
+                    (boxes_json.size() == 1 ? " box region" : " box regions"),
+            });
+            for (std::size_t i = 0; i < boxes_json.size(); ++i)
+            {
+                const json &box_json = boxes_json.at(i);
+                std::string label = "[" + std::to_string(i) + "]";
+                if (box_json.is_object() && box_json.contains(key_name) &&
+                    box_json.at(key_name).is_string())
+                {
+                    label += " " + box_json.at(key_name).get<std::string>();
+                }
+                try
+                {
+                    PlaygroundSmartBoxDefinition const box = read_box(box_json);
+                    configuration.add_box_region(box);
+                    report.keys.push_back({1, label, KeyStatus::found, describe_box(box)});
+                }
+                catch (const std::exception &e)
+                {
+                    fail(1, label, "box_regions[" + std::to_string(i) + "]: " + e.what());
+                }
+            }
+        }
+        else
+        {
+            report.keys.push_back(
+                {0, key_box_regions, KeyStatus::not_in_file, "optional: no box regions"});
+        }
+
+        if (options.contains(key_domain))
+        {
+            const json &domain_json = options.at(key_domain);
+            if (!domain_json.is_object())
+            {
+                fail(0, key_domain, R"(domain: must be written as { "box_region": "<box name>" })");
+            }
+            report.keys.push_back({0, key_domain, KeyStatus::found, ""});
+            if (!domain_json.contains(key_box_region))
+            {
+                fail(1, key_box_region, "domain: \"box_region\" is missing");
+            }
+            const json &box_region_json = domain_json.at(key_box_region);
+            if (!box_region_json.is_string())
+            {
+                fail(1, key_box_region,
+                     "domain: \"box_region\" must be the name of a box in box_regions (text)");
+            }
             try
             {
-                configuration.add_box_region(read_box(boxes_json[i]));
+                configuration.set_domain_name(box_region_json.get<std::string>());
             }
             catch (const std::runtime_error &e)
             {
-                throw std::runtime_error("box_regions[" + std::to_string(i) + "]: " + e.what());
+                fail(1, key_box_region, e.what());
             }
-        }
-    }
+            report.keys.push_back({
+                1,
+                key_box_region,
+                KeyStatus::found,
+                "\"" + configuration.get_domain_name() + "\"",
+            });
 
-    if (options.contains(key_domain))
-    {
-        const json &domain_json = options.at(key_domain);
-        if (!domain_json.is_object())
-        {
-            throw std::runtime_error(
-                R"(domain: must be written as { "box_region": "<box name>" })");
-        }
-        if (!domain_json.contains(key_box_region))
-        {
-            throw std::runtime_error("domain: \"box_region\" is missing");
-        }
-        const json &box_region_json = domain_json.at(key_box_region);
-        if (!box_region_json.is_string())
-        {
-            throw std::runtime_error(
-                "domain: \"box_region\" must be the name of a box in box_regions (text)");
-        }
-        configuration.set_domain_name(box_region_json.get<std::string>());
+            // Settings that only change the 3D view are in "visualization_settings"
+            if (domain_json.contains(key_ruler_divisions))
+            {
+                fail(1, key_ruler_divisions,
+                     "domain: \"ruler_divisions\" only changes the 3D view, so it goes inside "
+                     "\"visualization_settings\": { \"visualization_settings\": { "
+                     "\"ruler_divisions\": 10 } }");
+            }
+            json visualization;
+            try
+            {
+                visualization = read_visualization_settings(domain_json, key_domain);
+            }
+            catch (const std::runtime_error &e)
+            {
+                fail(1, key_visualization_settings, e.what());
+            }
+            const bool settings_added =
+                std::find(options_without_settings.begin(), options_without_settings.end(),
+                          key_domain) != options_without_settings.end();
+            report.keys.push_back({
+                1,
+                key_visualization_settings,
+                settings_added ? KeyStatus::added : KeyStatus::found,
+                settings_added ? "was missing: added with default values" : "",
+            });
 
-        // Settings that only change the 3D view are in "visualization_settings"
-        if (domain_json.contains(key_ruler_divisions))
-        {
-            throw std::runtime_error(
-                "domain: \"ruler_divisions\" only changes the 3D view, so it goes inside "
-                "\"visualization_settings\": { \"visualization_settings\": { "
-                "\"ruler_divisions\": 10 } }");
-        }
-        const json visualization = read_visualization_settings(domain_json, "domain");
-        if (visualization.contains(key_ruler_divisions))
-        {
             const json &divisions_json = visualization.at(key_ruler_divisions);
-            if (!divisions_json.is_number_integer())
+            if (!divisions_json.is_number_integer() || divisions_json.get<long long>() < 1 ||
+                divisions_json.get<long long>() > max_ruler_divisions)
             {
-                throw std::runtime_error(ruler_divisions_rule());
+                fail(2, key_ruler_divisions, ruler_divisions_rule());
             }
-            const auto divisions = divisions_json.get<long long>();
-            if (divisions < 1 || divisions > max_ruler_divisions)
-            {
-                throw std::runtime_error(ruler_divisions_rule());
-            }
-            configuration.set_domain_ruler_divisions(static_cast<int>(divisions));
+            configuration.set_domain_ruler_divisions(divisions_json.get<int>());
+            const bool divisions_added = was_added(key_domain, key_ruler_divisions);
+            report.keys.push_back({
+                2,
+                key_ruler_divisions,
+                divisions_added ? KeyStatus::added : KeyStatus::found,
+                divisions_json.dump() + (divisions_added ? " (default)" : ""),
+            });
         }
+        else
+        {
+            report.keys.push_back({0, key_domain, KeyStatus::not_in_file, "optional: no domain"});
+        }
+        return configuration;
     }
-    added_defaults = std::move(added); // only when the whole file was read
-    return configuration;
+    catch (const std::exception &e)
+    {
+        report.error = e.what();
+        throw;
+    }
 }
 
 void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &json_path) const
