@@ -69,6 +69,17 @@ void ParticlesPlaygroundSolver::initialize_volumetric_sources(
     }
 }
 
+namespace
+{
+// Enables PARTICLE_IS_ACTIVE on the CPU with every particle active (1)
+void enable_all_particles_active(QuantitiesManager &quantities)
+{
+    quantities.enable_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    bool *active = quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    std::fill_n(active, quantities.get_scope_size(QuantityScope::particle_data), true);
+}
+} // namespace
+
 void ParticlesPlaygroundSolver::initialize()
 {
     if (!io_manager.has_project_folder())
@@ -92,6 +103,7 @@ void ParticlesPlaygroundSolver::initialize()
                                                     helper.particle_group_ids, RunMode::cpu);
     quantities.enable_quantity_and_copy_from_source(Quantity::particle_velocities,
                                                     helper.particle_velocities, RunMode::cpu);
+    enable_all_particles_active(quantities);
 
     // 3. written to disk as the output of time zero
     timeset.clear();
@@ -164,6 +176,10 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
     {
         quantities.enable_quantity<Real3>(Quantity::particle_velocities, RunMode::cpu);
     }
+    if (!quantities.is_enabled(Quantity::particle_is_active)) // an output of an older version
+    {
+        enable_all_particles_active(quantities);
+    }
     timeset = {times.front()};
     initialized = true;
 
@@ -174,11 +190,12 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
         copy_quantities(quantities, RunMode::gpu);
     }
     void **data_bag = quantities.get_data_bag(run_mode);
-    const Real3 *velocities =
-        quantities.get_quantity<Real3>(Quantity::particle_velocities, run_mode);
 
     // 3. the loop
     const Real3 gravity = configuration.get_gravity();
+    const bool has_domain = domain.get_is_defined(); // without a domain, nothing is removed
+    const Real3 domain_lower_bounds = domain.get_box_lower_bounds();
+    const Real3 domain_upper_bounds = domain.get_box_upper_bounds();
     const Real gravity_size = norm(gravity);
     const Real start_time = timeset.front();
     const Real end_time = configuration.get_simulation_time();
@@ -193,13 +210,18 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
     {
         const Real next_output_time = start_time + (interval * (output_index + 1));
         Real timestep = calculate_timestep(
-            configuration, launch_maximum_speed(velocities, run_mode, number_of_particles),
+            configuration, launch_maximum_speed(data_bag, run_mode, number_of_particles),
             gravity_size);
         timestep = std::min({timestep, next_output_time - time, end_time - time});
 
         launch_update_velocities_with_gravity_step(data_bag, run_mode, number_of_particles,
                                                    timestep, gravity);
         launch_update_positions_step(data_bag, run_mode, number_of_particles, timestep);
+        if (has_domain) // particles that left the domain are removed
+        {
+            launch_deactivate_particles_outside_domain_step(
+                data_bag, run_mode, number_of_particles, domain_lower_bounds, domain_upper_bounds);
+        }
         time += timestep;
         ++summary.number_of_steps;
 

@@ -1,4 +1,6 @@
 #include <H5Cpp.h>
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <solver/io_manager.h>
@@ -52,6 +54,11 @@ void fill_three_particles(QuantitiesManager &quantities)
         Quantity::particle_sizes, std::vector<Real>{0.01, 0.02, 0.005}, RunMode::cpu);
     quantities.enable_quantity_and_copy_from_source(
         Quantity::particle_group_ids, std::vector<std::int16_t>{0, 4, 2}, RunMode::cpu);
+    quantities.enable_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    bool *active = quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    active[0] = true;
+    active[1] = false;
+    active[2] = true;
 }
 
 PlaygroundSmartBoxDefinition box(const std::string &name, Real3 lower, Real3 upper)
@@ -111,6 +118,9 @@ TEST_CASE("the quantities have the names, scopes and types of the original")
     CHECK(name_of(Quantity::particle_velocities) == "PARTICLE_VELOCITIES");
     CHECK(info_of(Quantity::particle_positions).data_type == QuantityDataType::real3);
     CHECK(info_of(Quantity::particle_group_ids).data_type == QuantityDataType::int16);
+    CHECK(name_of(Quantity::particle_is_active) == "PARTICLE_IS_ACTIVE");
+    CHECK(info_of(Quantity::particle_is_active).data_type == QuantityDataType::boolean);
+    CHECK(size_of(QuantityDataType::boolean) == 1);
     for (const QuantityInfo &info : quantity_table)
     {
         CHECK(info.scope == QuantityScope::particle_data);
@@ -185,6 +195,8 @@ TEST_CASE("an output written by the io manager is read back exactly")
         CHECK(
             read.get_quantity<std::int16_t>(Quantity::particle_group_ids, RunMode::cpu)[index] ==
             written.get_quantity<std::int16_t>(Quantity::particle_group_ids, RunMode::cpu)[index]);
+        CHECK(read.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu)[index] ==
+              written.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu)[index]);
     }
 }
 
@@ -212,6 +224,47 @@ TEST_CASE("the output file has the layout of the original: a group per scope, a 
     CHECK(position_type.getMemberName(0) == "x");
     CHECK(position_type.getMemberName(2) == "z");
     CHECK(group.openDataSet("PARTICLE_GROUP_IDS").getIntType().getSize() == 2); // 16 bits
+    // PARTICLE_IS_ACTIVE: HDF5 has no bool, so one byte, 0 or 1
+    REQUIRE(group.nameExists("PARTICLE_IS_ACTIVE"));
+    const H5::DataSet active = group.openDataSet("PARTICLE_IS_ACTIVE");
+    CHECK(active.getIntType().getSize() == 1);
+    std::vector<std::int8_t> bytes(3);
+    active.read(bytes.data(), H5::PredType::NATIVE_INT8);
+    CHECK(bytes == std::vector<std::int8_t>{1, 0, 1});
+}
+
+TEST_CASE("PARTICLE_IS_ACTIVE written by another program as other integers is read as bool")
+{
+    PlaygroundIOManager io;
+    io.set_project_folder(scratch_folder("other_booleans"), IOMode::write);
+    {
+        const H5::H5File file(io.get_output_path(0).string(), H5F_ACC_TRUNC);
+        const H5::Group group = file.createGroup("PARTICLE_DATA");
+        const std::array<hsize_t, 1> length{4};
+        const H5::DataSpace space(1, length.data());
+        const std::array<Real3, 4> positions{
+            vector(0, 0, 0),
+            vector(1, 0, 0),
+            vector(2, 0, 0),
+            vector(3, 0, 0),
+        };
+        H5::CompType const position_type(sizeof(Real3));
+        position_type.insertMember("x", HOFFSET(Real3, x), H5::PredType::NATIVE_DOUBLE);
+        position_type.insertMember("y", HOFFSET(Real3, y), H5::PredType::NATIVE_DOUBLE);
+        position_type.insertMember("z", HOFFSET(Real3, z), H5::PredType::NATIVE_DOUBLE);
+        group.createDataSet("PARTICLE_POSITIONS", position_type, space)
+            .write(positions.data(), position_type);
+        const std::array<std::int32_t, 4> flags{0, 7, -1, 1000}; // 32 bits, not only 0 and 1
+        group.createDataSet("PARTICLE_IS_ACTIVE", H5::PredType::NATIVE_INT32, space)
+            .write(flags.data(), H5::PredType::NATIVE_INT32);
+    }
+    QuantitiesManager read;
+    io.read_output(0, read);
+    const bool *active = read.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    CHECK(!active[0]);
+    CHECK(active[1]);
+    CHECK(active[2]);
+    CHECK(active[3]);
 }
 
 TEST_CASE("only the enabled quantities are written")

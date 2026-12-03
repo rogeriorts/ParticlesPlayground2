@@ -41,6 +41,11 @@ template <class Action> void with_hdf5_type(QuantityDataType type, Action action
     case QuantityDataType::int16:
         action(H5::PredType::NATIVE_INT16);
         return;
+    case QuantityDataType::boolean: // HDF5 has no bool: one byte, 0 or 1. Signed, so that any
+        // integer of another file converts to a byte that is 0 only for 0 (HDF5 clips -1 to 0
+        // for an unsigned byte)
+        action(H5::PredType::NATIVE_INT8);
+        return;
     }
     throw std::logic_error("io manager: unknown data type");
 }
@@ -54,9 +59,20 @@ H5T_class_t hdf5_class(QuantityDataType type)
     case QuantityDataType::real3:
         return H5T_COMPOUND;
     case QuantityDataType::int16:
+    case QuantityDataType::boolean:
         return H5T_INTEGER;
     }
     throw std::logic_error("io manager: unknown data type");
+}
+
+// A bool must be the byte 0 or 1: any other byte read from a file becomes 1 (true)
+void make_valid_booleans(void *bytes, std::size_t count)
+{
+    auto *values = static_cast<unsigned char *>(bytes);
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        values[index] = values[index] != 0 ? 1 : 0; // NOLINT: the bytes of the quantity
+    }
 }
 
 // HDF5 takes file names in UTF-8
@@ -279,6 +295,9 @@ void PlaygroundIOManager::read_output(int index, QuantitiesManager &quantities) 
                     case QuantityDataType::int16:
                         quantities.enable_quantity<std::int16_t>(info.quantity, RunMode::cpu);
                         break;
+                    case QuantityDataType::boolean:
+                        quantities.enable_quantity<bool>(info.quantity, RunMode::cpu);
+                        break;
                     }
                     if (length > 0)
                     {
@@ -286,6 +305,10 @@ void PlaygroundIOManager::read_output(int index, QuantitiesManager &quantities) 
                             quantities.get_quantity_bytes(info.quantity, RunMode::cpu);
                         with_hdf5_type(info.data_type, [&](const H5::DataType &type)
                                        { dataset.read(destination, type); });
+                        if (info.data_type == QuantityDataType::boolean)
+                        {
+                            make_valid_booleans(destination, static_cast<std::size_t>(length));
+                        }
                     }
                 }
             }

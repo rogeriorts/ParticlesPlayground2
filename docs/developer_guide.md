@@ -181,8 +181,10 @@ quantities are enabled.
 one row per quantity, in the order of the enum (a `static_assert` checks it),
 with the names of the original (they are also the group and dataset names of
 the files): `PARTICLE_POSITIONS` (`Real3`, m), `PARTICLE_SIZES` (`Real`, m),
-`PARTICLE_GROUP_IDS` (`int16`, as the original's `short`) and
-`PARTICLE_VELOCITIES` (`Real3`, m/s), all in
+`PARTICLE_GROUP_IDS` (`int16`, as the original's `short`),
+`PARTICLE_VELOCITIES` (`Real3`, m/s) and `PARTICLE_IS_ACTIVE` (`bool`, the
+original's `PARTICLES_IS_ACTIVE_FLAG`: false once the particle left the
+domain), all in
 `PARTICLE_DATA` and saved on disk. `index_of(quantity)` is both its record
 number and its index in the data bag. To add a quantity: add it to `Quantity`,
 give it its row, and enable it where it is made; writing and reading the files
@@ -209,7 +211,10 @@ creates `folder/outputs`; read: it must exist). `write_output(quantities,
 index)` writes `output<index>.h5`: per scope a group (`PARTICLE_DATA`), per
 enabled quantity saved on disk a dataset of its type (`Real3` as the compound
 `x`, `y`, `z` of the original's `get_real3_hdf5_type`; `int16` as
-`NATIVE_INT16`), from the CPU copy (a quantity only on the GPU is refused: copy
+`NATIVE_INT16`; `bool` as `NATIVE_INT8`, 0 or 1, since HDF5 has no bool: signed
+so that any integer dataset of another program converts to a byte that is 0
+only for 0, and the bytes read are then made 0 or 1, the only valid `bool`
+values), from the CPU copy (a quantity only on the GPU is refused: copy
 it first). `read_output(index, quantities)` resets the manager, takes each
 scope's size from its datasets (all must have the same length;
 `PARTICLE_DATA/PARTICLE_POSITIONS` is mandatory, as in the original's
@@ -226,7 +231,9 @@ original's `start_simulation`:
 
 1. **Initial data from disk.** `read_timeset()` and `read_output(0, quantities)`
    (a missing file becomes "press Initialize Simulation first"); without
-   `PARTICLE_VELOCITIES` the particles start at rest. The timeset restarts as
+   `PARTICLE_VELOCITIES` the particles start at rest, and without
+   `PARTICLE_IS_ACTIVE` every particle is active (the initialization enables
+   it with every particle active). The timeset restarts as
    `{ time of output 0 }`, so outputs 1, 2, ... of an earlier run are replaced.
 2. **GPU.** In `RunMode::gpu` every enabled quantity is copied to the device
    (`copy_quantity_to_gpu`); the steps get the GPU data bag.
@@ -239,7 +246,13 @@ original's `start_simulation`:
      `1e-9 × interval`, so the timeset holds exact multiples;
    - `launch_update_velocities_with_gravity_step` (v += g dt), then
      `launch_update_positions_step` (x += v dt, with the new v: semi-implicit
-     Euler);
+     Euler), then, when there is a domain,
+     `launch_deactivate_particles_outside_domain_step` (`PARTICLE_IS_ACTIVE`
+     false for a particle outside the domain box; on a face is inside). Every
+     step skips inactive particles, as the original's `movement.cu`, and the
+     largest speed counts only active ones (a removed particle would otherwise
+     keep the timestep small with the speed it left with). The particles stay in
+     the arrays: removing them only clears the flag;
    - at an output time: GPU quantities saved on disk back to the CPU
      (`copy_quantity_to_cpu`), then `write_output(time)` (the same routine as
      the initialization: `output<n>.h5` and the whole `timeset.h5`), then
@@ -258,8 +271,9 @@ and `launch_for_each_particle<Step>(name, run_mode, count, arguments...)`
 `threads_per_block` (256) threads per block, or in a loop on the CPU; a CUDA
 error throws with the step's name. The step finds its quantities in the data
 bag (`data_bag[index_of(quantity)]`), as the original's `DataBagHandler`. The
-largest speed is a reduction: on the GPU `thrust::transform_reduce` (thrust
-comes with CUDA), on the CPU a loop. The kernels are the library `ppg_kernels`
+largest speed is a reduction over the particle indices (it reads the velocity
+and the active flag from the data bag): on the GPU `thrust::transform_reduce`
+over a `counting_iterator` (thrust comes with CUDA), on the CPU a loop. The kernels are the library `ppg_kernels`
 (`src/kernels/`, `.cu` files compiled by nvcc with `--expt-relaxed-constexpr`
 so device code can call `index_of`); `kernels/particle_motion.h` is plain C++,
 so the solver includes it without CUDA syntax. Lint skips `.cu`/`.cuh` files.
@@ -616,6 +630,51 @@ solver.read_configuration_file("my_project.json");
    configuration file (json) and in the window (with a screenshot from
    `scripts\take_manual_screenshots.ps1`, see "Screenshots for the manual").
 
+### Playback of the outputs and video (`src/gui/`, `src/postprocessor/`)
+
+The **playback bar** (`MainWindow::build_view_panel`) is a row above the 3D
+view: previous, play, stop, next (`QToolButton`s with the text symbols ⏮ ▶ ⏹ ⏭:
+the media icons of the Qt style are empty here), the slider (`output_slider`,
+one step per output, stretch factor 1 so it takes the room left; its
+`valueChanged` shows the output), the list of outputs (`output_combo`) and
+**Record**. `show_output` keeps the slider and the list on the output shown
+(with their signals blocked).
+`refresh_outputs(selected)` reads `timeset.h5` of `project_folder()` (the
+folder of the configuration file / `project_name`) into `output_times` and
+fills the list; it runs after Initialize Simulation, after Start Simulation,
+on New and on Open (Open then shows output 0). `show_output(index)` reads
+`output<index>.h5` with a `PlaygroundIOManager` into a new
+`QuantitiesManager` and gives it to the post processor (`set_particles`):
+every output shown comes from disk. Play is a `QTimer`
+(`playback_frame_milliseconds`, 100 ms) that shows the next output on each
+tick and stops on the last. `update_playback_controls()` enables the buttons
+(nothing while playing, recording or simulating, except Stop while playing).
+
+**Video.** Videos are MP4 (H.264) written by `Mp4Writer`
+(`postprocessor/mp4_writer.h`) with **Windows Media Foundation**, the encoder
+built into Windows 10 and 11: an `IMFSinkWriter` with an H.264 output stream
+(bit rate `bit_rate()`: 0.4 bit per pixel and frame, at least 2 Mbit/s) and an
+RGB32 input whose `MF_MT_DEFAULT_STRIDE` is negative, so frames are given
+bottom row first, as VTK images are. A frame is width × height × 3 RGB bytes;
+the width must be a multiple of 16 and the height even, and the encoder refuses
+tiny frames. COM and Media Foundation are started while a file is open
+(`MediaFoundationStartup`); a video closed without frames is deleted, as Media
+Foundation cannot finish it. Linked: `mfplat mfreadwrite mfuuid ole32`.
+The post processor records with `start_recording(path, frames per second)`,
+`record_frame()` (renders, reads the back buffer with
+`vtkWindowToImageFilter`, cuts it to a multiple of 16 by an even height from
+the bottom left, and adds it; the file is opened by the first frame, and every
+frame must come from a window of the same size) and `finish_recording()`.
+`MainWindow::record_video` asks for the path (`QFileDialog`, `.mp4`), then
+shows and records every output, at `video_frames_per_second` (10).
+
+Why not VTK: the vcpkg VTK port builds `vtkFFMPEGWriter` only with its `all`
+feature (every module: GDAL, MySQL, Python, MPI...); a self-written Motion JPEG
+AVI was shown black by Windows players, and `vtkOggTheoraWriter` (`.ogv`) gave
+distorted pictures in players. Tests: `tests/test_video.cpp` reads the files
+back with the Media Foundation source reader, as a player would: frame count,
+size, brightness, and the picture the right way up.
+
 ### The post processor (3D view with VTK)
 
 `ParticlesPlaygroundPostProcessor` (`src/postprocessor/`) reads a configuration
@@ -648,7 +707,9 @@ mapper plus actor per box.
 
 **Particles.** `set_particles(QuantitiesManager)` draws the particles of an
 output (the CPU copies of `PARTICLE_POSITIONS` and `PARTICLE_SIZES`; without
-sizes every sphere is `default_particle_diameter`) the VTK way for
+sizes every sphere is `default_particle_diameter`; particles whose
+`PARTICLE_IS_ACTIVE` is false are left out, and `get_particle_count()` is the
+number shown) the VTK way for
 many copies of one shape: one `vtkPolyData` with a point per particle and a
 `"diameter"` point array, one `vtkSphereSource` of diameter 1 (12 × 8 facets),
 and one `vtkGlyph3DMapper` (`SetScaleArray("diameter")`, scale by magnitude),

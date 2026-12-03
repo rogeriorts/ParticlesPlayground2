@@ -3,6 +3,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QTimer>
+#include <QToolButton>
 #include <QEventLoop>
 #include <QCloseEvent>
 #include <QDir>
@@ -38,6 +40,7 @@
 #include <QPoint>
 #include <QRect>
 #include <QRadioButton>
+#include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
 #include <gui/grip_splitter.h>
@@ -266,6 +269,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Every part can be resized by dragging the bars between them:
     //   ┌──────────────┬─────────────────┬──────────────┐
+    //   │              │                 │ playback bar │
     //   │ Project tree │ Settings Editor │   3D view    │   panels_splitter (left to right)
     //   ├──────────────┴─────────────────┴──────────────┤
     //   │ Session Log                                   │   main_splitter (top to bottom)
@@ -273,7 +277,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     panels_splitter->addWidget(build_project_tree());
     panels_splitter->addWidget(build_settings_editor());
-    panels_splitter->addWidget(view);
+    panels_splitter->addWidget(build_view_panel());
     panels_splitter->setStretchFactor(2, 1); // a bigger window gives its room to the 3D view
 
     main_splitter->addWidget(panels_splitter);
@@ -857,6 +861,7 @@ void MainWindow::new_file()
     }
     document.new_document();
     post_processor->clear_particles();
+    refresh_outputs(std::nullopt);
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
@@ -886,6 +891,9 @@ bool MainWindow::open_file(const QString &path)
     session_log.file_opened(report);
     post_processor->clear_particles();
     refresh(CameraUpdate::reset, {TreeNode::project});
+    // Results of an earlier session are listed, and the first output is shown
+    refresh_outputs(std::nullopt);
+    show_output(0);
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
     materials_item->setExpanded(true);
@@ -1788,6 +1796,10 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
             });
         start_simulation();
         saved = save({TreeNode::solver}, QStringLiteral("ui_simulation.png"), false) && saved;
+        // The Record button without its dialog: a video of those outputs, in the tmp folder
+        saved = record_video(QString::fromStdString(
+                    (project_folder() / "manual_screenshots.mp4").string())) &&
+                saved;
     }
     return saved;
 }
@@ -1932,14 +1944,14 @@ bool MainWindow::start_simulation()
         return false;
     }
     const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
-    const std::filesystem::path project_folder =
-        document.get_file_path().parent_path() /
-        std::filesystem::u8path(configuration.get_project_name());
+    const std::filesystem::path project_folder = this->project_folder();
     const std::string run_mode = configuration.get_run_mode() == RunMode::gpu ? "GPU" : "CPU";
 
     // The window only repaints while the simulation runs: no click or key can start another
+    stop_playing();
     initialize_button->setEnabled(false);
     start_simulation_button->setEnabled(false);
+    update_playback_controls();
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QElapsedTimer clock;
     clock.start();
@@ -1948,6 +1960,7 @@ bool MainWindow::start_simulation()
         QApplication::restoreOverrideCursor();
         initialize_button->setEnabled(true);
         start_simulation_button->setEnabled(true);
+        update_playback_controls();
     };
     session_log.event("Start Simulation (" + run_mode + "): until " +
                       std::to_string(configuration.get_simulation_time()) + " s, an output every " +
@@ -1979,6 +1992,7 @@ bool MainWindow::start_simulation()
         post_processor->set_particles(read_back);
         view->renderWindow()->Render();
         finish();
+        refresh_outputs(last_output); // the list of outputs, on the one shown
 
         const double seconds = static_cast<double>(clock.elapsed()) / 1000.0;
         session_log.event(
@@ -2020,9 +2034,7 @@ bool MainWindow::initialize_simulation()
         return false;
     }
     const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
-    const std::filesystem::path project_folder =
-        document.get_file_path().parent_path() /
-        std::filesystem::u8path(configuration.get_project_name());
+    const std::filesystem::path project_folder = this->project_folder();
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
     try
@@ -2064,6 +2076,7 @@ bool MainWindow::initialize_simulation()
                            .arg(read));
             return false;
         }
+        refresh_outputs(0); // the list of outputs, on the one shown
         show_status(tr("Initialized: %1 particles, written to %2 (time 0) and read back.")
                         .arg(created)
                         .arg(QString::fromStdString(written.get_output_path(0).string())));
@@ -2560,6 +2573,277 @@ void MainWindow::show_error(const QString &message)
     statusBar()->setStyleSheet(QStringLiteral("color: #b00020; font-weight: bold;"));
     statusBar()->showMessage(tr("Not applied: %1").arg(message), status_message_milliseconds);
     session_log.event("Not applied: " + message.toStdString());
+}
+
+QWidget *MainWindow::build_view_panel()
+{
+    // The playback bar: previous, play, stop, next, the list of outputs, record
+    // Text symbols: the media icons of the Qt style are empty in some styles
+    const auto tool_button = [](const QString &symbol, const QString &tip)
+    {
+        auto *button = new QToolButton();
+        button->setText(symbol);
+        button->setToolTip(tip);
+        button->setMinimumWidth(28);
+        return button;
+    };
+    previous_output_button = tool_button(QString(QChar(0x23EE)), tr("Previous output"));
+    play_button = tool_button(QString(QChar(0x25B6)),
+                              tr("Play: show the outputs one after the other, to the last one"));
+    stop_button = tool_button(QString(QChar(0x23F9)), tr("Stop playing"));
+    next_output_button = tool_button(QString(QChar(0x23ED)), tr("Next output"));
+    // One step per output: dragging it shows the outputs as it passes them
+    output_slider = new QSlider(Qt::Horizontal);
+    output_slider->setRange(0, 0);
+    output_slider->setPageStep(1);
+    output_slider->setTickPosition(QSlider::TicksBelow);
+    output_slider->setToolTip(tr("Drag to go through the outputs"));
+    output_combo = new QComboBox();
+    output_combo->setMinimumContentsLength(22);
+    output_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    output_combo->setToolTip(tr("The outputs of outputs\\timeset.h5: choose one to load it from "
+                                "disk and show it"));
+    record_button = new QToolButton();
+    record_button->setText(tr("Record"));
+    record_button->setToolTip(tr("Records every output, from the first to the last, into a video "
+                                 "file (MP4) you choose"));
+
+    auto *bar = new QHBoxLayout();
+    bar->setContentsMargins(4, 2, 4, 2);
+    bar->addWidget(previous_output_button);
+    bar->addWidget(play_button);
+    bar->addWidget(stop_button);
+    bar->addWidget(next_output_button);
+    bar->addWidget(output_slider, 1); // the slider takes all the room the others leave
+    bar->addWidget(new QLabel(tr("Output")));
+    bar->addWidget(output_combo);
+    bar->addWidget(record_button);
+
+    auto *panel = new QWidget();
+    auto *layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addLayout(bar);
+    layout->addWidget(view, 1);
+
+    playback_timer = new QTimer(this);
+    playback_timer->setInterval(playback_frame_milliseconds);
+    connect(playback_timer, &QTimer::timeout, this, &MainWindow::on_playback_tick);
+    connect(previous_output_button, &QToolButton::clicked, this,
+            [this] { show_output(output_combo->currentIndex() - 1); });
+    connect(next_output_button, &QToolButton::clicked, this,
+            [this] { show_output(output_combo->currentIndex() + 1); });
+    connect(play_button, &QToolButton::clicked, this, &MainWindow::on_play);
+    connect(stop_button, &QToolButton::clicked, this, &MainWindow::stop_playing);
+    // activated: only a choice of the user, never a change made while filling the list
+    connect(output_combo, &QComboBox::activated, this, [this](int index) { show_output(index); });
+    connect(record_button, &QToolButton::clicked, this, &MainWindow::on_record);
+    connect(output_slider, &QSlider::valueChanged, this, [this](int index) { show_output(index); });
+    update_playback_controls();
+    return panel;
+}
+
+std::filesystem::path MainWindow::project_folder() const
+{
+    return document.get_file_path().parent_path() /
+           std::filesystem::u8path(document.get_configuration().get_project_name());
+}
+
+void MainWindow::refresh_outputs(std::optional<int> output_to_show)
+{
+    stop_playing();
+    output_times.clear();
+    if (document.has_file())
+    {
+        try
+        {
+            PlaygroundIOManager reader;
+            reader.set_project_folder(project_folder(), IOMode::read);
+            if (std::filesystem::exists(reader.get_timeset_path()))
+            {
+                output_times = reader.read_timeset();
+            }
+        }
+        catch (const std::exception &error)
+        {
+            // no results yet (no outputs folder), or a timeset that cannot be read
+            if (std::filesystem::exists(project_folder() /
+                                        PlaygroundIOManager::outputs_folder_name))
+            {
+                session_log.event(std::string("Outputs: ") + error.what());
+            }
+        }
+    }
+    const QSignalBlocker blocker(output_combo);
+    const QSignalBlocker slider_blocker(output_slider);
+    output_slider->setRange(0, std::max(static_cast<int>(output_times.size()) - 1, 0));
+    output_slider->setValue(0);
+    output_combo->clear();
+    for (std::size_t index = 0; index < output_times.size(); ++index)
+    {
+        output_combo->addItem(tr("%1  (t = %2 s)").arg(index).arg(output_times[index], 0, 'g', 6));
+    }
+    if (output_to_show.has_value() && *output_to_show >= 0 &&
+        *output_to_show < output_combo->count())
+    {
+        output_combo->setCurrentIndex(*output_to_show);
+        output_slider->setValue(*output_to_show);
+    }
+    update_playback_controls();
+}
+
+bool MainWindow::show_output(int index)
+{
+    if (index < 0 || index >= static_cast<int>(output_times.size()))
+    {
+        return false;
+    }
+    try
+    {
+        PlaygroundIOManager reader;
+        reader.set_project_folder(project_folder(), IOMode::read);
+        QuantitiesManager quantities;
+        reader.read_output(index, quantities);
+        post_processor->set_particles(quantities);
+        view->renderWindow()->Render();
+    }
+    catch (const std::exception &error)
+    {
+        stop_playing();
+        show_error(tr("Output %1: %2").arg(index).arg(to_qstring(error.what())));
+        return false;
+    }
+    {
+        const QSignalBlocker blocker(output_combo);
+        const QSignalBlocker slider_blocker(output_slider);
+        output_combo->setCurrentIndex(index);
+        output_slider->setValue(index);
+    }
+    update_playback_controls();
+    return true;
+}
+
+void MainWindow::update_playback_controls()
+{
+    const int count = output_combo->count();
+    const int current = output_combo->currentIndex();
+    const bool playing = playback_timer->isActive();
+    const bool busy = recording || !initialize_button->isEnabled(); // recording or simulating
+    previous_output_button->setEnabled(!busy && !playing && current > 0);
+    next_output_button->setEnabled(!busy && !playing && current >= 0 && current < count - 1);
+    play_button->setEnabled(!busy && !playing && count > 1);
+    stop_button->setEnabled(playing);
+    output_combo->setEnabled(!busy && !playing && count > 0);
+    output_slider->setEnabled(!busy && !playing && count > 1);
+    record_button->setEnabled(!busy && !playing && count > 0);
+}
+
+void MainWindow::on_play()
+{
+    if (output_combo->count() < 2)
+    {
+        return;
+    }
+    // From the start when the last output is shown
+    if (output_combo->currentIndex() >= output_combo->count() - 1 && !show_output(0))
+    {
+        return;
+    }
+    playback_timer->start();
+    update_playback_controls();
+}
+
+void MainWindow::on_playback_tick()
+{
+    const int next = output_combo->currentIndex() + 1;
+    if (next >= output_combo->count() || !show_output(next) || next == output_combo->count() - 1)
+    {
+        stop_playing(); // the last output stays on the screen
+    }
+}
+
+void MainWindow::stop_playing()
+{
+    if (playback_timer != nullptr && playback_timer->isActive())
+    {
+        playback_timer->stop();
+    }
+    if (output_combo != nullptr)
+    {
+        update_playback_controls();
+    }
+}
+
+void MainWindow::on_record()
+{
+    if (output_times.empty())
+    {
+        return;
+    }
+    stop_playing();
+    const QString default_path = QString::fromStdString(
+        (project_folder() / (document.get_configuration().get_project_name() + ".mp4")).string());
+    const QString path = QFileDialog::getSaveFileName(this, tr("Record a video of the outputs"),
+                                                      default_path, tr("MP4 video (*.mp4)"));
+    if (path.isEmpty())
+    {
+        return;
+    }
+    record_video(path);
+}
+
+bool MainWindow::record_video(const QString &path)
+{
+    const int first_shown = std::max(output_combo->currentIndex(), 0);
+    recording = true;
+    update_playback_controls();
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto finish = [this]
+    {
+        QApplication::restoreOverrideCursor();
+        recording = false;
+        update_playback_controls();
+    };
+    try
+    {
+        post_processor->start_recording(to_path(path), video_frames_per_second);
+        for (int index = 0; index < static_cast<int>(output_times.size()); ++index)
+        {
+            if (!show_output(index))
+            {
+                throw std::runtime_error("output " + std::to_string(index) + " cannot be read");
+            }
+            post_processor->record_frame();
+            statusBar()->setStyleSheet(QString());
+            statusBar()->showMessage(
+                tr("Recording: output %1 of %2").arg(index).arg(output_times.size() - 1));
+            QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        }
+        const std::size_t frames = post_processor->finish_recording();
+        finish();
+        show_output(first_shown);
+        session_log.event("Recorded " + std::to_string(frames) + " outputs into " +
+                          path.toStdString() + " (" + std::to_string(video_frames_per_second) +
+                          " frames per second)");
+        show_status(tr("Video saved: %1 (%2 outputs, %3 frames per second).")
+                        .arg(path)
+                        .arg(frames)
+                        .arg(video_frames_per_second));
+        return true;
+    }
+    catch (const std::exception &error)
+    {
+        try
+        {
+            (void)post_processor->finish_recording();
+        }
+        catch (const std::exception &) // NOLINT(bugprone-empty-catch): the first error is shown
+        {
+        }
+        finish();
+        show_error(tr("Record: %1").arg(to_qstring(error.what())));
+        return false;
+    }
 }
 
 QWidget *MainWindow::build_session_log_panel()

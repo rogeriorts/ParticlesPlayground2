@@ -50,7 +50,7 @@ target_compile_definitions(test_examples_are_valid PRIVATE
 
 # Tests that use VTK (they build the 3D scene; one renders it off screen).
 foreach(test IN ITEMS test_post_processor_boxes test_post_processor_domain_ruler
-                     test_post_processor_particles)
+                     test_post_processor_particles test_video)
   add_executable(${test} ${test}.cpp)
   target_link_libraries(${test} PRIVATE
     ppg_postprocessor_lib
@@ -74,3 +74,6 @@ target_compile_definitions(test_mixed_value_spin_box PRIVATE
   PPG_QT_PLUGIN_DIR="${PPG_QT_PLUGIN_DIR}"
 )
 catch_discover_tests(test_mixed_value_spin_box DISCOVERY_MODE PRE_TEST)
+
+# The video test reads its MP4 files back with Media Foundation, as a player would
+target_link_libraries(test_video PRIVATE mfplat mfreadwrite mfuuid ole32)

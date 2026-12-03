@@ -28,6 +28,8 @@
 #include <vtkInteractorStyleTrackballCamera.h>
 #include <vtkMapper.h>
 #include <vtkPNGWriter.h>
+#include <vtkUnsignedCharArray.h>
+#include <vtkImageData.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProperty.h>
 #include <vtkRenderWindow.h>
@@ -260,21 +262,43 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
     const Real *sizes =
         has_sizes ? quantities.get_quantity<Real>(Quantity::particle_sizes, RunMode::cpu) : nullptr;
 
-    // One point per particle, with its diameter
-    auto const points = vtkSmartPointer<vtkPoints>::New();
-    points->SetDataTypeToDouble();
-    points->SetNumberOfPoints(static_cast<vtkIdType>(count));
-    auto const diameters = vtkSmartPointer<vtkDoubleArray>::New();
-    diameters->SetName("diameter");
-    diameters->SetNumberOfValues(static_cast<vtkIdType>(count));
+    // The particles shown: the active ones (removed particles, PARTICLE_IS_ACTIVE false, are
+    // left out; without PARTICLE_IS_ACTIVE every particle is shown)
+    const bool has_activity = quantities.is_enabled(Quantity::particle_is_active) &&
+                              quantities.is_on(Quantity::particle_is_active, RunMode::cpu);
+    const bool *is_active =
+        has_activity ? quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu)
+                     : nullptr;
+    std::vector<std::size_t> shown;
+    shown.reserve(count);
     for (std::size_t index = 0; index < count; ++index)
     {
-        const auto id = static_cast<vtkIdType>(index);
+        if (is_active == nullptr || is_active[index]) // NOLINT: an array of the quantities
+        {
+            shown.push_back(index);
+        }
+    }
+    if (shown.empty())
+    {
+        return;
+    }
+    const auto shown_count = static_cast<vtkIdType>(shown.size());
+
+    // One point per particle shown, with its diameter
+    auto const points = vtkSmartPointer<vtkPoints>::New();
+    points->SetDataTypeToDouble();
+    points->SetNumberOfPoints(shown_count);
+    auto const diameters = vtkSmartPointer<vtkDoubleArray>::New();
+    diameters->SetName("diameter");
+    diameters->SetNumberOfValues(shown_count);
+    for (vtkIdType id = 0; id < shown_count; ++id)
+    {
+        const std::size_t index = shown[static_cast<std::size_t>(id)];
         const Real3 &position = positions[index];
         points->SetPoint(id, position.x, position.y, position.z);
         diameters->SetValue(id, sizes != nullptr ? sizes[index] : default_particle_diameter);
     }
-    particle_count = count;
+    particle_count = shown.size();
     auto const cloud = vtkSmartPointer<vtkPolyData>::New();
     cloud->SetPoints(points);
     cloud->GetPointData()->AddArray(diameters);
@@ -291,10 +315,10 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
         auto const values = vtkSmartPointer<vtkDoubleArray>::New();
         values->SetName(std::string(info.name).c_str());
         values->SetNumberOfComponents(info.data_type == QuantityDataType::real3 ? 3 : 1);
-        values->SetNumberOfTuples(static_cast<vtkIdType>(count));
-        for (std::size_t index = 0; index < count; ++index)
+        values->SetNumberOfTuples(shown_count);
+        for (vtkIdType id = 0; id < shown_count; ++id)
         {
-            const auto id = static_cast<vtkIdType>(index);
+            const std::size_t index = shown[static_cast<std::size_t>(id)];
             switch (info.data_type)
             {
             case QuantityDataType::real3:
@@ -311,6 +335,10 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
             case QuantityDataType::int16:
                 values->SetValue(
                     id, quantities.get_quantity<std::int16_t>(info.quantity, RunMode::cpu)[index]);
+                break;
+            case QuantityDataType::boolean:
+                values->SetValue(
+                    id, quantities.get_quantity<bool>(info.quantity, RunMode::cpu)[index] ? 1 : 0);
                 break;
             }
         }
@@ -742,6 +770,84 @@ void ParticlesPlaygroundPostProcessor::show()
     interactor->Start();
 
     render_window->SetInteractor(nullptr);
+}
+
+void ParticlesPlaygroundPostProcessor::start_recording(const std::filesystem::path &mp4_path,
+                                                       int frames_per_second)
+{
+    if (frames_per_second <= 0)
+    {
+        throw std::runtime_error("video: the rate must be greater than 0 frames per second");
+    }
+    (void)finish_recording();
+    video_path = mp4_path;
+    video_rate = frames_per_second;
+    video_window_size = {0, 0};
+    recording = true; // the file is opened with the first frame, which gives its size
+}
+
+void ParticlesPlaygroundPostProcessor::record_frame()
+{
+    if (!recording)
+    {
+        throw std::runtime_error("video: not recording");
+    }
+    // The render window as an image (its back buffer, just rendered), bottom row first
+    render_window->Render();
+    auto const frames = vtkSmartPointer<vtkWindowToImageFilter>::New();
+    frames->SetInput(render_window);
+    frames->SetInputBufferTypeToRGB();
+    frames->ReadFrontBufferOff();
+    frames->Update();
+    vtkImageData *image = frames->GetOutput();
+    std::array<int, 3> dimensions{};
+    image->GetDimensions(dimensions.data());
+
+    if (!video.is_open())
+    {
+        const int width = dimensions[0] - (dimensions[0] % 16); // H.264: blocks of 16 pixels
+        const int height = dimensions[1] - (dimensions[1] % 2); // and 4:2:0 color
+        if (width < 16 || height < 2)
+        {
+            throw std::runtime_error("video: the 3D view is too small to record");
+        }
+        video_window_size = {dimensions[0], dimensions[1]};
+        video.open(video_path, width, height, video_rate);
+    }
+    else if (dimensions[0] != video_window_size[0] || dimensions[1] != video_window_size[1])
+    {
+        throw std::runtime_error("video: the 3D view changed size while recording");
+    }
+
+    // The frame: the bottom rows of the window, its left columns
+    const auto *pixels = static_cast<const std::uint8_t *>(image->GetScalarPointer());
+    const auto window_width = static_cast<std::size_t>(dimensions[0]);
+    std::array<int, 2> size{};
+    size = {
+        (video_window_size[0] - (video_window_size[0] % 16)),
+        (video_window_size[1] - (video_window_size[1] % 2)),
+    };
+    const auto width = static_cast<std::size_t>(size[0]);
+    const auto height = static_cast<std::size_t>(size[1]);
+    std::vector<std::uint8_t> rgb(width * height * 3);
+    for (std::size_t row = 0; row < height; ++row)
+    {
+        std::copy_n(pixels + (row * window_width * 3), width * 3, // NOLINT: VTK image rows
+                    rgb.begin() + static_cast<std::ptrdiff_t>(row * width * 3));
+    }
+    video.add_frame(rgb);
+}
+
+std::size_t ParticlesPlaygroundPostProcessor::finish_recording()
+{
+    if (!recording)
+    {
+        return 0;
+    }
+    recording = false; // not recording any more, even if closing fails
+    const std::size_t frames = video.get_frame_count();
+    video.close();
+    return frames;
 }
 
 void ParticlesPlaygroundPostProcessor::save_screenshot(const std::filesystem::path &png_path)

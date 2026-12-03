@@ -30,15 +30,17 @@ enum class Quantity : std::uint8_t
     particle_sizes,      // Real, m (the size of the particle group)
     particle_group_ids,  // int16, the index of the particle group (short in the original)
     particle_velocities, // Real3, m/s
+    particle_is_active,  // bool, false once the particle has left the domain (it is removed)
 };
-inline constexpr std::size_t number_of_quantities = 4;
+inline constexpr std::size_t number_of_quantities = 5;
 
 // The type of one entry, which is also the type written in the files
 enum class QuantityDataType : std::uint8_t
 {
-    real,  // Real
-    real3, // Real3 (x, y, z)
-    int16, // std::int16_t
+    real,    // Real
+    real3,   // Real3 (x, y, z)
+    int16,   // std::int16_t
+    boolean, // bool, written in the files as 8 bit integers (0 or 1)
 };
 
 struct QuantityInfo
@@ -78,6 +80,13 @@ inline constexpr std::array<QuantityInfo, number_of_quantities> quantity_table{
             "PARTICLE_VELOCITIES",
             QuantityScope::particle_data,
             QuantityDataType::real3,
+            true,
+        },
+        {
+            Quantity::particle_is_active,
+            "PARTICLE_IS_ACTIVE",
+            QuantityScope::particle_data,
+            QuantityDataType::boolean,
             true,
         },
     },
@@ -132,12 +141,19 @@ template <class T> constexpr QuantityDataType data_type_of()
     {
         return QuantityDataType::real3;
     }
+    else if constexpr (std::is_same_v<T, bool>)
+    {
+        return QuantityDataType::boolean;
+    }
     else
     {
         static_assert(std::is_same_v<T, std::int16_t>, "not a type of a quantity");
         return QuantityDataType::int16;
     }
 }
+
+// A bool is one byte, which the files store as an 8 bit integer
+static_assert(sizeof(bool) == 1, "PARTICLE_IS_ACTIVE is written as one byte per particle");
 
 // Bytes of one entry
 constexpr std::size_t size_of(QuantityDataType type)
@@ -150,6 +166,8 @@ constexpr std::size_t size_of(QuantityDataType type)
         return sizeof(Real3);
     case QuantityDataType::int16:
         return sizeof(std::int16_t);
+    case QuantityDataType::boolean:
+        return sizeof(bool);
     }
     return 0;
 }

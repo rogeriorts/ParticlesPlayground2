@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
+#include <postprocessor/mp4_writer.h>
 #include <postprocessor/ruler_geometry.h>
 #include <solver/particles_playground_solver.h>
 #include <solver/quantities_manager.h>
@@ -135,9 +137,11 @@ class ParticlesPlaygroundPostProcessor
     // vtkGlyph3DMapper (the same sphere copied at every point, by the GPU), so many particles stay
     // fast. The data is copied: `quantities` can go away. Kept when the scene is rebuilt; replaced
     // by the next call. Without positions, the particles are removed. The camera does not move.
+    // Removed particles (PARTICLE_IS_ACTIVE false: they left the domain) are not shown.
     void set_particles(const QuantitiesManager &quantities);
     // Removes the particles
     void clear_particles();
+    // The number of particles shown (the active ones)
     [[nodiscard]] std::size_t get_particle_count() const
     {
         return particle_count;
@@ -185,6 +189,26 @@ class ParticlesPlaygroundPostProcessor
 
     // Opens the window and runs the interaction loop until the window is closed.
     void show();
+
+    // --- video ------------------------------------------------------------------------
+    // Records the 3D view into an MP4 video (H.264, see Mp4Writer): start_recording, then
+    // record_frame for each picture (it renders the scene and adds what the render window
+    // shows), then finish_recording. The frames are cut to a width that is a multiple of 16 and
+    // an even height (what H.264 needs: at most 15 columns and 1 row are left out, on the right
+    // and at the top), and every frame must have the size of the first one.
+    // Throws std::runtime_error if the rate is not above 0 (the file is created by the first
+    // frame).
+    void start_recording(const std::filesystem::path &mp4_path, int frames_per_second);
+    [[nodiscard]] bool is_recording() const
+    {
+        return recording;
+    }
+    // Throws std::runtime_error if not recording, the frame cannot be encoded or written, or the
+    // view changed size since the first frame.
+    void record_frame();
+    // Closes the file; returns the number of frames. Throws std::runtime_error if it cannot be
+    // written. Does nothing (returns 0) when not recording.
+    std::size_t finish_recording();
 
     // Renders the scene without opening a window and writes it to a png file.
     void save_screenshot(const std::filesystem::path &png_path);
@@ -249,4 +273,11 @@ class ParticlesPlaygroundPostProcessor
     // Axis titles first, then the tick labels in the order of ruler_label_priority()
     std::vector<RulerText> ruler_texts;
     unsigned long label_observer{0};
+    // while recording: the render window, as an image cut to an even size, to the writer
+    // while recording
+    bool recording{false};
+    Mp4Writer video;
+    std::filesystem::path video_path;
+    int video_rate{0};
+    std::array<int, 2> video_window_size{0, 0}; // of the first frame, before the cut
 };

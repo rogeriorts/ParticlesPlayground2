@@ -23,6 +23,9 @@ class QMenu;
 class QPlainTextEdit;
 class QPoint;
 class QPushButton;
+class QSlider;
+class QTimer;
+class QToolButton;
 class QRadioButton;
 class QSpinBox;
 class QSplitter;
@@ -118,6 +121,27 @@ class MainWindow : public QMainWindow
     QWidget *build_material_page();
     QWidget *build_group_page();
     QWidget *build_session_log_panel();
+    // The 3D view with the playback bar on top of it: buttons, slider, list of outputs, Record
+    QWidget *build_view_panel();
+
+    // --- playback of the outputs ------------------------------------------------------
+    // <folder of the configuration file>/<project_name>: where the outputs are
+    [[nodiscard]] std::filesystem::path project_folder() const;
+    // Reads outputs/timeset.h5 (if any) and lists its outputs ("3  (t = 0.03 s)"), with
+    // `output_to_show` selected in the list (it is not loaded here). Stops playing.
+    void refresh_outputs(std::optional<int> output_to_show);
+    // Loads output `index` from disk and shows its particles; false (red status message) if it
+    // cannot be read or does not exist.
+    bool show_output(int index);
+    void update_playback_controls();
+    void on_play();
+    void on_playback_tick();
+    void stop_playing();
+    // Asks for a file name, then records every output into an MP4 video
+    void on_record();
+    // Shows every output from the first to the last and records each as a frame of the video
+    // `path` (video_frames_per_second); the window repaints but takes no input meanwhile.
+    bool record_video(const QString &path);
     // Back to the default sizes, with the Session Log shown (View > Reset layout)
     void reset_layout();
     void save_layout() const;
@@ -294,6 +318,20 @@ class MainWindow : public QMainWindow
     QComboBox *run_mode_combo{nullptr};
     QPushButton *initialize_button{nullptr};
     QPushButton *start_simulation_button{nullptr};
+
+    // the playback bar
+    static constexpr int playback_frame_milliseconds = 100; // one output every 0.1 s
+    static constexpr int video_frames_per_second = 10;      // one output per frame
+    QToolButton *previous_output_button{nullptr};
+    QToolButton *play_button{nullptr};
+    QToolButton *stop_button{nullptr};
+    QToolButton *next_output_button{nullptr};
+    QSlider *output_slider{nullptr}; // between the buttons and the list, most of the bar
+    QComboBox *output_combo{nullptr};
+    QToolButton *record_button{nullptr};
+    QTimer *playback_timer{nullptr};
+    std::vector<Real> output_times; // of timeset.h5
+    bool recording{false};
     QDoubleSpinBox *particles_opacity_spin{nullptr};
     QComboBox *particles_color_combo{nullptr};
 

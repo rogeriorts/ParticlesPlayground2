@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cuda_runtime_api.h>
 #include <filesystem>
 #include <kernels/particle_motion.h>
@@ -86,6 +88,53 @@ void initialize(ParticlesPlaygroundSolver &solver,
     solver.initialize();
 }
 
+// Three particles, the third one removed (not active), for the steps
+void three_particles(QuantitiesManager &quantities, RunMode run_mode)
+{
+    quantities.set_scope_size(QuantityScope::particle_data, 3);
+    quantities.enable_quantity_and_copy_from_source(
+        Quantity::particle_positions,
+        std::vector<Real3>{vector(0, 0, 0), vector(1, 2, 3), vector(5, 5, 5)}, RunMode::cpu);
+    quantities.enable_quantity_and_copy_from_source(
+        Quantity::particle_velocities,
+        std::vector<Real3>{vector(0, 0, 0), vector(1, 0, 0), vector(100, 0, 0)}, RunMode::cpu);
+    quantities.enable_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    bool *active = quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    active[0] = true;
+    active[1] = true;
+    active[2] = false;
+    if (run_mode == RunMode::gpu)
+    {
+        quantities.copy_quantity_to_gpu(Quantity::particle_positions);
+        quantities.copy_quantity_to_gpu(Quantity::particle_velocities);
+        quantities.copy_quantity_to_gpu(Quantity::particle_is_active);
+    }
+}
+
+void copy_back(QuantitiesManager &quantities, RunMode run_mode)
+{
+    if (run_mode == RunMode::gpu)
+    {
+        quantities.copy_quantity_to_cpu(Quantity::particle_positions);
+        quantities.copy_quantity_to_cpu(Quantity::particle_velocities);
+        quantities.copy_quantity_to_cpu(Quantity::particle_is_active);
+    }
+}
+
+// The falling column in a domain whose floor is at y = 0.965: in 0.1 s the particles fall about
+// 0.05 m, so the lowest of the layers at y = 1.01, 1.02, ... 1.09 (to about 0.960) leaves the
+// domain, and the next one (to about 0.970) stays
+ParticlesPlaygroundConfiguration falling_column_in_domain(RunMode run_mode)
+{
+    ParticlesPlaygroundConfiguration configuration = falling_column(run_mode);
+    PlaygroundSmartBoxDefinition domain;
+    domain.set_name("domain");
+    domain.set_box_bounds(vector(-1, 0.965, -1), vector(1, 2, 1));
+    configuration.add_box_region(domain);
+    configuration.set_domain_name("domain");
+    return configuration;
+}
+
 RunMode run_mode_to_test()
 {
     const RunMode run_mode = GENERATE(RunMode::cpu, RunMode::gpu);
@@ -114,30 +163,14 @@ TEST_CASE("the steps update velocities with gravity, then positions, on the CPU 
 {
     const RunMode run_mode = run_mode_to_test();
     QuantitiesManager quantities;
-    quantities.set_scope_size(QuantityScope::particle_data, 2);
-    quantities.enable_quantity_and_copy_from_source(
-        Quantity::particle_positions, std::vector<Real3>{vector(0, 0, 0), vector(1, 2, 3)},
-        RunMode::cpu);
-    quantities.enable_quantity_and_copy_from_source(
-        Quantity::particle_velocities, std::vector<Real3>{vector(0, 0, 0), vector(1, 0, 0)},
-        RunMode::cpu);
-    if (run_mode == RunMode::gpu)
-    {
-        quantities.copy_quantity_to_gpu(Quantity::particle_positions);
-        quantities.copy_quantity_to_gpu(Quantity::particle_velocities);
-    }
+    three_particles(quantities, run_mode);
     void **data_bag = quantities.get_data_bag(run_mode);
 
-    launch_update_velocities_with_gravity_step(data_bag, run_mode, 2, 0.5, vector(0, -10, 0));
-    launch_update_positions_step(data_bag, run_mode, 2, 0.5);
-    const Real speed = launch_maximum_speed(
-        quantities.get_quantity<Real3>(Quantity::particle_velocities, run_mode), run_mode, 2);
+    launch_update_velocities_with_gravity_step(data_bag, run_mode, 3, 0.5, vector(0, -10, 0));
+    launch_update_positions_step(data_bag, run_mode, 3, 0.5);
+    const Real speed = launch_maximum_speed(data_bag, run_mode, 3);
 
-    if (run_mode == RunMode::gpu)
-    {
-        quantities.copy_quantity_to_cpu(Quantity::particle_positions);
-        quantities.copy_quantity_to_cpu(Quantity::particle_velocities);
-    }
+    copy_back(quantities, run_mode);
     const Real3 *velocities =
         quantities.get_quantity<Real3>(Quantity::particle_velocities, RunMode::cpu);
     const Real3 *positions =
@@ -147,7 +180,51 @@ TEST_CASE("the steps update velocities with gravity, then positions, on the CPU 
     CHECK(positions[0].y == Approx(-2.5)); // with the new velocity: -5 x 0.5
     CHECK(positions[1].x == Approx(1.5));
     CHECK(positions[1].y == Approx(-0.5));
+    // the removed particle does not move, and its speed (100 m/s) is not the largest one
+    CHECK(velocities[2].x == Approx(100.0));
+    CHECK(velocities[2].y == 0.0);
+    CHECK(positions[2].x == Approx(5.0));
     CHECK(speed == Approx(std::sqrt(1.0 + 25.0)));
+}
+
+TEST_CASE("particles outside the domain are removed, on the CPU and the GPU")
+{
+    const RunMode run_mode = run_mode_to_test();
+    QuantitiesManager quantities;
+    quantities.set_scope_size(QuantityScope::particle_data, 6);
+    quantities.enable_quantity_and_copy_from_source(Quantity::particle_positions,
+                                                    std::vector<Real3>{
+                                                        vector(0.5, 0.5, 0.5),
+                                                        vector(1, 0.5, 0.5),
+                                                        vector(1.01, 0.5, 0.5),
+                                                        vector(0.5, -0.01, 0.5),
+                                                        vector(0.5, 0.5, 2),
+                                                        vector(0.5, 0.5, 0.5),
+                                                    },
+                                                    RunMode::cpu);
+    quantities.enable_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    bool *active = quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    std::fill_n(active, 5, true);
+    active[5] = false; // removed before: stays removed, even inside
+    if (run_mode == RunMode::gpu)
+    {
+        quantities.copy_quantity_to_gpu(Quantity::particle_positions);
+        quantities.copy_quantity_to_gpu(Quantity::particle_is_active);
+    }
+
+    launch_deactivate_particles_outside_domain_step(quantities.get_data_bag(run_mode), run_mode, 6,
+                                                    vector(0, 0, 0), vector(1, 1, 1));
+    if (run_mode == RunMode::gpu)
+    {
+        quantities.copy_quantity_to_cpu(Quantity::particle_is_active);
+    }
+    active = quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    CHECK(active[0]);  // inside
+    CHECK(active[1]);  // on a face: inside
+    CHECK(!active[2]); // beyond x
+    CHECK(!active[3]); // below y
+    CHECK(!active[4]); // beyond z
+    CHECK(!active[5]);
 }
 
 // --- the simulation -----------------------------------------------------------------
@@ -193,6 +270,54 @@ TEST_CASE("a simulation falls under gravity and writes an output at every output
     CHECK(velocities[particles - 1].x == Approx(0.0).margin(1e-12));
     CHECK(positions[0].y == Approx(start_y - (g * t * t / 2)).margin(g * t * largest_timestep));
     CHECK(positions[0].y < start_y - (g * t * t / 2)); // the scheme falls a little faster
+}
+
+TEST_CASE("the initialization makes every particle active")
+{
+    ParticlesPlaygroundSolver solver;
+    initialize(solver, falling_column_in_domain(RunMode::cpu), "active_at_start");
+    PlaygroundIOManager reader;
+    reader.set_project_folder(solver.get_io_manager().get_project_folder(), IOMode::read);
+    QuantitiesManager first;
+    reader.read_output(0, first);
+    REQUIRE(first.is_enabled(Quantity::particle_is_active));
+    const bool *active = first.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    const std::size_t particles = first.get_scope_size(QuantityScope::particle_data);
+    CHECK(std::count(active, active + particles, true) == static_cast<std::ptrdiff_t>(particles));
+}
+
+TEST_CASE("particles that leave the domain are removed and stop moving")
+{
+    const RunMode run_mode = run_mode_to_test();
+    ParticlesPlaygroundSolver solver;
+    initialize(solver, falling_column_in_domain(run_mode),
+               run_mode == RunMode::cpu ? "leave_cpu" : "leave_gpu");
+    (void)solver.start_simulation();
+
+    PlaygroundIOManager reader;
+    reader.set_project_folder(solver.get_io_manager().get_project_folder(), IOMode::read);
+    QuantitiesManager last;
+    reader.read_output(5, last);
+    const std::size_t particles = last.get_scope_size(QuantityScope::particle_data);
+    const bool *active = last.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
+    const Real3 *positions = last.get_quantity<Real3>(Quantity::particle_positions, RunMode::cpu);
+    const Real3 *velocities = last.get_quantity<Real3>(Quantity::particle_velocities, RunMode::cpu);
+    const auto removed = static_cast<std::size_t>(std::count(active, active + particles, false));
+    CHECK(removed == 81); // the lowest of the 9 layers of 9 x 9
+    for (std::size_t index = 0; index < particles; ++index)
+    {
+        if (active[index])
+        {
+            CHECK(positions[index].y >= 0.965);
+            CHECK(velocities[index].y == Approx(-9.81 * 0.1));
+        }
+        else
+        {
+            CHECK(positions[index].y < 0.965); // where it left the domain
+            CHECK(positions[index].y > 0.95);
+            CHECK(velocities[index].y > -9.81 * 0.1); // it stopped falling faster
+        }
+    }
 }
 
 TEST_CASE("the CPU and the GPU give the same simulation")
