@@ -19,6 +19,8 @@ list(APPEND TESTS_LIST
   test_volumetric_source_filling
   test_memory_manager
   test_quantities_and_outputs
+  test_timestep
+  test_simulation
 )
 
 foreach(test IN LISTS TESTS_LIST)

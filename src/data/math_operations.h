@@ -5,6 +5,7 @@
 // type is usable on host and device.
 // Single precision is selected with the CMake option PPG_SINGLE_PRECISION.
 
+#include <cmath>
 #include <cuda_runtime.h>
 #include <vector_types.h>
 
@@ -55,4 +56,22 @@ inline __host__ __device__ Real3 operator/(Real3 a, const Real &b)
     a.y /= b;
     a.z /= b;
     return a;
+}
+
+// The dot product of two vectors, as in the original
+inline __host__ __device__ Real dot_product(const Real3 &a, const Real3 &b)
+{
+    return (a.x * b.x) + (a.y * b.y) + (a.z * b.z);
+}
+
+// The dot product of a vector with itself: its squared length
+inline __host__ __device__ Real dot_product(const Real3 &a)
+{
+    return dot_product(a, a);
+}
+
+// The length of a vector, as in the original
+inline __host__ __device__ Real norm(const Real3 &a)
+{
+    return sqrt(dot_product(a));
 }

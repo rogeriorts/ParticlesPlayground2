@@ -1,6 +1,11 @@
 #include <solver/particles_playground_solver.h>
 
+#include <kernels/particle_motion.h>
+#include <solver/timestep.h>
 #include <solver/volumetric_source_filling.h>
+
+#include <algorithm>
+#include <cmath>
 
 #include <cstdint>
 #include <limits>
@@ -85,6 +90,8 @@ void ParticlesPlaygroundSolver::initialize()
                                                     RunMode::cpu);
     quantities.enable_quantity_and_copy_from_source(Quantity::particle_group_ids,
                                                     helper.particle_group_ids, RunMode::cpu);
+    quantities.enable_quantity_and_copy_from_source(Quantity::particle_velocities,
+                                                    helper.particle_velocities, RunMode::cpu);
 
     // 3. written to disk as the output of time zero
     timeset.clear();
@@ -101,4 +108,133 @@ int ParticlesPlaygroundSolver::write_output(Real time)
     io_manager.write_timeset(new_timeset);
     timeset = std::move(new_timeset); // only once both files are written
     return index;
+}
+
+namespace
+{
+// Copies every enabled quantity to the GPU, or back to the CPU
+void copy_quantities(QuantitiesManager &quantities, RunMode destination)
+{
+    for (const QuantityInfo &info : quantity_table)
+    {
+        if (!quantities.is_enabled(info.quantity))
+        {
+            continue;
+        }
+        if (destination == RunMode::gpu)
+        {
+            quantities.copy_quantity_to_gpu(info.quantity);
+        }
+        else if (info.saved_on_disk)
+        {
+            quantities.copy_quantity_to_cpu(info.quantity);
+        }
+    }
+}
+} // namespace
+
+SimulationSummary
+ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on_output)
+{
+    if (!io_manager.has_project_folder())
+    {
+        throw std::logic_error("simulation: set the project folder first");
+    }
+    initialized = false;
+
+    // 1. the initial data and the timeset, from disk
+    std::vector<Real> times;
+    try
+    {
+        times = io_manager.read_timeset();
+        if (times.empty())
+        {
+            throw std::runtime_error("the timeset has no output");
+        }
+        io_manager.read_output(0, quantities);
+    }
+    catch (const std::runtime_error &error)
+    {
+        throw std::runtime_error(std::string("simulation: cannot read the initial data (press "
+                                             "Initialize Simulation first): ") +
+                                 error.what());
+    }
+    const std::size_t number_of_particles = get_number_of_particles();
+    if (!quantities.is_enabled(Quantity::particle_velocities))
+    {
+        quantities.enable_quantity<Real3>(Quantity::particle_velocities, RunMode::cpu);
+    }
+    timeset = {times.front()};
+    initialized = true;
+
+    // 2. on the GPU, every quantity goes to the device
+    const RunMode run_mode = configuration.get_run_mode();
+    if (run_mode == RunMode::gpu)
+    {
+        copy_quantities(quantities, RunMode::gpu);
+    }
+    void **data_bag = quantities.get_data_bag(run_mode);
+    const Real3 *velocities =
+        quantities.get_quantity<Real3>(Quantity::particle_velocities, run_mode);
+
+    // 3. the loop
+    const Real3 gravity = configuration.get_gravity();
+    const Real gravity_size = norm(gravity);
+    const Real start_time = timeset.front();
+    const Real end_time = configuration.get_simulation_time();
+    const Real interval = configuration.get_output_interval();
+    // Two times this close are the same time (the timestep is shortened to land on them)
+    const Real tolerance = 1e-9 * interval;
+
+    SimulationSummary summary;
+    Real time = start_time;
+    int output_index = 0;
+    while (time < end_time - tolerance)
+    {
+        const Real next_output_time = start_time + (interval * (output_index + 1));
+        Real timestep = calculate_timestep(
+            configuration, launch_maximum_speed(velocities, run_mode, number_of_particles),
+            gravity_size);
+        timestep = std::min({timestep, next_output_time - time, end_time - time});
+
+        launch_update_velocities_with_gravity_step(data_bag, run_mode, number_of_particles,
+                                                   timestep, gravity);
+        launch_update_positions_step(data_bag, run_mode, number_of_particles, timestep);
+        time += timestep;
+        ++summary.number_of_steps;
+
+        if (std::abs(time - next_output_time) <= tolerance)
+        {
+            time = next_output_time; // exactly the multiple of the output interval
+            if (run_mode == RunMode::gpu)
+            {
+                copy_quantities(quantities, RunMode::cpu);
+            }
+            output_index = write_output(time);
+            ++summary.outputs_written;
+            if (on_output)
+            {
+                SimulationProgress progress;
+                progress.time = time;
+                progress.simulation_time = end_time;
+                progress.output_index = output_index;
+                progress.number_of_steps = summary.number_of_steps;
+                if (!on_output(progress))
+                {
+                    summary.stopped = true;
+                    break;
+                }
+            }
+        }
+        else if (std::abs(time - end_time) <= tolerance)
+        {
+            time = end_time;
+        }
+    }
+    if (run_mode == RunMode::gpu)
+    {
+        copy_quantities(quantities, RunMode::cpu); // the CPU copies show the end state
+    }
+    summary.final_time = time;
+    return summary;
 }

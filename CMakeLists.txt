@@ -62,6 +62,7 @@ endfunction()
 add_executable(gpu_check src/gpu_check.cu)
 
 add_subdirectory(src/configuration)
+add_subdirectory(src/kernels)
 add_subdirectory(src/solver)
 add_subdirectory(src/postprocessor)
 add_subdirectory(src/gui)

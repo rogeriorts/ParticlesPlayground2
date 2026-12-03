@@ -26,11 +26,12 @@ inline constexpr std::array<std::string_view, number_of_quantity_scopes> quantit
 
 enum class Quantity : std::uint8_t
 {
-    particle_positions, // Real3, m
-    particle_sizes,     // Real, m (the size of the particle group)
-    particle_group_ids, // int16, the index of the particle group (short in the original)
+    particle_positions,  // Real3, m
+    particle_sizes,      // Real, m (the size of the particle group)
+    particle_group_ids,  // int16, the index of the particle group (short in the original)
+    particle_velocities, // Real3, m/s
 };
-inline constexpr std::size_t number_of_quantities = 3;
+inline constexpr std::size_t number_of_quantities = 4;
 
 // The type of one entry, which is also the type written in the files
 enum class QuantityDataType : std::uint8_t
@@ -70,6 +71,13 @@ inline constexpr std::array<QuantityInfo, number_of_quantities> quantity_table{
             "PARTICLE_GROUP_IDS",
             QuantityScope::particle_data,
             QuantityDataType::int16,
+            true,
+        },
+        {
+            Quantity::particle_velocities,
+            "PARTICLE_VELOCITIES",
+            QuantityScope::particle_data,
+            QuantityDataType::real3,
             true,
         },
     },

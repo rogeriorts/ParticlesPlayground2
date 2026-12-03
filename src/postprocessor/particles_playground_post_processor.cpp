@@ -390,10 +390,11 @@ void ParticlesPlaygroundPostProcessor::apply_particle_coloring()
         }
         else if (particles_coloring.component == ColorComponent::magnitude)
         {
-            const double x = source->GetComponent(id, 0);
-            const double y = source->GetComponent(id, 1);
-            const double z = source->GetComponent(id, 2);
-            value = std::sqrt((x * x) + (y * y) + (z * z));
+            Real3 vector;
+            vector.x = source->GetComponent(id, 0);
+            vector.y = source->GetComponent(id, 1);
+            vector.z = source->GetComponent(id, 2);
+            value = norm(vector);
         }
         else
         {

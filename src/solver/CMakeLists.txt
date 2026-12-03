@@ -7,6 +7,8 @@ add_library(ppg_solver STATIC
   particles_playground_solver.cpp
   particles_playground_solver.h
   quantities_manager.h
+  timestep.cpp
+  timestep.h
   volumetric_source_filling.cpp
   volumetric_source_filling.h
 )
@@ -16,5 +18,5 @@ add_library(ppg_solver STATIC
 target_include_directories(ppg_solver PUBLIC ${CMAKE_SOURCE_DIR}/src)
 # CUDA runtime (static): the memory manager allocates and copies GPU memory. HDF5 stays private:
 # only io_manager.cpp uses it.
-target_link_libraries(ppg_solver PUBLIC ppg_configuration CUDA::cudart_static
+target_link_libraries(ppg_solver PUBLIC ppg_configuration ppg_kernels CUDA::cudart_static
                                  PRIVATE ${PPG_HDF5_CPP})

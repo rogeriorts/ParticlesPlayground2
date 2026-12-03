@@ -64,7 +64,8 @@ std::size_t fill_volumetric_source(const PlaygroundSmartBoxDefinition &box, cons
                 position.x = seed.x + (static_cast<Real>(i) * spacing);
                 position.y = seed.y + (static_cast<Real>(j) * spacing);
                 position.z = seed.z + (static_cast<Real>(k) * spacing);
-                add_particle(helper, position, spacing, particle_group_id);
+                add_particle(helper, position, spacing, particle_group_id,
+                             Real3{0, 0, 0}); // at rest: sources have no velocity yet
             }
         }
     }

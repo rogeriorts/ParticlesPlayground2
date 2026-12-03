@@ -792,7 +792,7 @@ How the simulation is run.
 |---|---|---|
 | `simulation_time` | simulation | optional, default `1.0`. How long the simulation runs, in seconds of simulated time (not of computer time). Greater than 0 |
 | `output_interval` | simulation | optional, default `0.01`. The simulated time, in seconds, between two outputs of the results: with `1.0` and `0.01`, the results are written 100 times. Greater than 0 |
-| `run_mode` | simulation | optional, default `"gpu"`. Where the simulation runs: `"gpu"` on the graphics card (CUDA, much faster for many particles) or `"cpu"` on the processor (lower case). The initialization (Initialize Simulation) runs on the CPU either way; the run mode will be used by the simulation steps |
+| `run_mode` | simulation | optional, default `"gpu"`. Where the simulation (Start Simulation) runs: `"gpu"` on the graphics card (CUDA, much faster for many particles) or `"cpu"` on the processor (lower case). The initialization (Initialize Simulation) runs on the CPU either way |
 
 Solver has no visualization settings.
 
@@ -804,8 +804,9 @@ Settings**:
 - **Run Mode**: choose **GPU** or **CPU** in the list.
 - **Initialize Simulation**: prepares the simulation (see "Initializing the
   simulation" below).
+- **Start Simulation**: runs it (see "Running the simulation" below).
 
-![Solver selected: simulation time, output interval, run mode and the Initialize Simulation button](images/ui_solver.png)
+![Solver selected: simulation time, output interval, run mode and the Initialize Simulation and Start Simulation buttons](images/ui_solver.png)
 
 **In the configuration file:**
 
@@ -860,13 +861,48 @@ ParticlesPlayground, so HDF5 tools (for example HDFView) can open them:
 
 | File | Content |
 |---|---|
-| `outputs\output<n>.h5` | output number *n*: a group `PARTICLE_DATA` with one entry per particle, in the same order, in `PARTICLE_POSITIONS` (`x`, `y`, `z`, in m), `PARTICLE_SIZES` (m) and `PARTICLE_GROUP_IDS` (the position of the particle group in `particle_groups`, from 0) |
+| `outputs\output<n>.h5` | output number *n*: a group `PARTICLE_DATA` with one entry per particle, in the same order, in `PARTICLE_POSITIONS` (`x`, `y`, `z`, in m), `PARTICLE_SIZES` (m), `PARTICLE_GROUP_IDS` (the position of the particle group in `particle_groups`, from 0) and `PARTICLE_VELOCITIES` (`x`, `y`, `z`, in m/s; 0 at the initialization) |
 | `outputs\timeset.h5` | the dataset `timeset`: entry *n* is the simulated time, in s, of `output<n>.h5` |
 
-The initialization writes output 0 and a timeset of one entry, `0`. Later the
-simulation will add an output every `output_interval` seconds, each with its
+The initialization writes output 0 and a timeset of one entry, `0`. The
+simulation then adds an output every `output_interval` seconds, each with its
 time in the timeset. If the folder has outputs of an earlier run with higher
 numbers, they are not deleted: the timeset lists the outputs of the last run.
+
+**Running the simulation.** After **Initialize Simulation**, press **Start
+Simulation** on the Solver page. The window then:
+
+1. **reads the initial data and the timeset from disk** (`output0.h5` and
+   `timeset.h5`): the simulation always starts from the initialization, so you
+   can run it again after changing a setting such as the simulation time;
+2. in the **GPU** run mode, **copies the particles to the graphics card**;
+3. repeats **steps** until the time reaches `simulation_time`. Each step:
+   - computes the **timestep** from the particles and the global settings (see
+     below), shortened when needed so the time lands exactly on the next
+     output time and on the end,
+   - **updates the velocity** of every particle with the gravity
+     (velocity + gravity × timestep),
+   - **updates the position** with that new velocity
+     (position + velocity × timestep),
+   - when the time is a multiple of `output_interval`, **writes an output**:
+     `output1.h5`, `output2.h5`, ... and the time in `timeset.h5`;
+4. **reads the last output back** and shows it in the 3D view.
+
+While it runs, the status bar shows the time reached and the last output
+written; the window does not take clicks until the end. The status bar and the
+Session Log then say how many steps and outputs there were, the final time and
+how long it took. If `simulation_time` is not a multiple of `output_interval`,
+the simulation still ends at `simulation_time`, but the last output is the
+last multiple before it. For now the particles only fall: there are no forces
+between particles nor walls yet, so they fall through the domain.
+
+**The timestep** is the smallest of three limits of the original
+ParticlesPlayground, over every pair of particle groups with at least one
+fluid (*h*: the mean smoothing length of the two groups, `kernel_factor` ×
+`size`): 0.25 × *h* / *v* (*v*: the largest speed of the particles), 0.125 ×
+*h*² / (viscosity / density) and 0.05 × √(*h* / *g*) (*g*: the size of the
+gravity). A speed or a gravity of 0 removes its limit. It needs at least one
+particle group of a fluid material.
 
 ### `particles`
 
@@ -883,8 +919,8 @@ It changes nothing in the simulation.
 | Setting | Kind | Meaning |
 |---|---|---|
 | `visualization_settings` > `opacity` | visualization | optional, default `1.0`. A number from `0` (invisible) to `1` (opaque): lower it to see through the particles |
-| `visualization_settings` > `color_by` | visualization | optional, default `"none"`: every particle in the same blue. Or the name of a quantity saved on disk: `"PARTICLE_POSITIONS"` (m), `"PARTICLE_SIZES"` (m) or `"PARTICLE_GROUP_IDS"` (the position of the particle group in `particle_groups`, from 0). Each particle is then colored by its value, from blue (smallest) to red (largest) |
-| `visualization_settings` > `color_component` | visualization | optional, default `"magnitude"`. For a quantity that is a vector (`PARTICLE_POSITIONS`): `"magnitude"` (its length, √(x² + y² + z²)), `"x"`, `"y"` or `"z"`. Not used by the other quantities (they have one value), nor by `"none"`: the window then writes `"magnitude"` |
+| `visualization_settings` > `color_by` | visualization | optional, default `"none"`: every particle in the same blue. Or the name of a quantity saved on disk: `"PARTICLE_POSITIONS"` (m), `"PARTICLE_SIZES"` (m), `"PARTICLE_GROUP_IDS"` (the position of the particle group in `particle_groups`, from 0) or `"PARTICLE_VELOCITIES"` (m/s). Each particle is then colored by its value, from blue (smallest) to red (largest) |
+| `visualization_settings` > `color_component` | visualization | optional, default `"magnitude"`. For a quantity that is a vector (`PARTICLE_POSITIONS`, `PARTICLE_VELOCITIES`): `"magnitude"` (its length, √(x² + y² + z²)), `"x"`, `"y"` or `"z"`. Not used by the other quantities (they have one value), nor by `"none"`: the window then writes `"magnitude"` |
 
 Particles has no simulation settings.
 
@@ -989,8 +1025,10 @@ the window (File > Open) show them when they read the file.
 | `particles` is not written between braces | `particles: must be written as { "visualization_settings": { "opacity": 1.0 } }` | Follow the example of `particles` in section 4. |
 | `opacity` written directly in `particles` | `particles: "opacity" only changes the 3D view, so it goes inside "visualization_settings": ...` | Move it into `"visualization_settings"`. |
 | `opacity` is below 0, above 1 or not a number | `particles: "opacity" must be a number from 0 (invisible) to 1 (opaque)` | Write a number from 0 to 1, without quotes. |
-| `color_by` is not `"none"` nor a quantity saved on disk, e.g. `"positions"` | `particles: "color_by" must be "none" or a quantity saved on disk: "PARTICLE_POSITIONS", "PARTICLE_SIZES", "PARTICLE_GROUP_IDS"` | Write one of those names exactly, in upper case. |
+| `color_by` is not `"none"` nor a quantity saved on disk, e.g. `"positions"` | `particles: "color_by" must be "none" or a quantity saved on disk: "PARTICLE_POSITIONS", "PARTICLE_SIZES", "PARTICLE_GROUP_IDS", "PARTICLE_VELOCITIES"` | Write one of those names exactly, in upper case. |
 | `color_component` is not one of the components, e.g. `"X"` | `particles: "color_component" must be "magnitude", "x", "y" or "z"` | Write one of those, in lower case. |
+| **Start Simulation** before **Initialize Simulation** | `Start Simulation: simulation: cannot read the initial data (press Initialize Simulation first): ...` | Press **Initialize Simulation**, then **Start Simulation**. |
+| **Start Simulation** without a particle group of a fluid material | `... timestep: there is no particle group of a fluid material, so nothing limits the timestep (add one in particle_groups)` | Give at least one particle group a fluid material. |
 | **Initialize Simulation** on a configuration that was never saved | `Initialize Simulation: save the configuration file first. The outputs are written next to it.` | Save the configuration (File > Save As), then press the button again. |
 | Moving a box region (in the window) away from a custom seed point of its source | `the seed point of the volumetric source "<source>" would be outside the box "<name>": ...` | Move the seed point first, or use the center. |
 

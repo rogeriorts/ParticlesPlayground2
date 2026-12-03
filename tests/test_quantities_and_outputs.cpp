@@ -108,6 +108,7 @@ TEST_CASE("the quantities have the names, scopes and types of the original")
     CHECK(name_of(Quantity::particle_positions) == "PARTICLE_POSITIONS");
     CHECK(name_of(Quantity::particle_sizes) == "PARTICLE_SIZES");
     CHECK(name_of(Quantity::particle_group_ids) == "PARTICLE_GROUP_IDS");
+    CHECK(name_of(Quantity::particle_velocities) == "PARTICLE_VELOCITIES");
     CHECK(info_of(Quantity::particle_positions).data_type == QuantityDataType::real3);
     CHECK(info_of(Quantity::particle_group_ids).data_type == QuantityDataType::int16);
     for (const QuantityInfo &info : quantity_table)
@@ -169,7 +170,7 @@ TEST_CASE("an output written by the io manager is read back exactly")
     REQUIRE(read.get_scope_size(QuantityScope::particle_data) == 3);
     for (const QuantityInfo &info : quantity_table)
     {
-        CHECK(read.is_enabled(info.quantity));
+        CHECK(read.is_enabled(info.quantity) == written.is_enabled(info.quantity));
     }
     const Real3 *positions = read.get_quantity<Real3>(Quantity::particle_positions, RunMode::cpu);
     const Real3 *original = written.get_quantity<Real3>(Quantity::particle_positions, RunMode::cpu);

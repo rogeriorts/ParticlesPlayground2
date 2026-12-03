@@ -180,8 +180,9 @@ quantities are enabled.
 **Quantities.** `Quantity` and `QuantityScope` are enums; `quantity_table` has
 one row per quantity, in the order of the enum (a `static_assert` checks it),
 with the names of the original (they are also the group and dataset names of
-the files): `PARTICLE_POSITIONS` (`Real3`, m), `PARTICLE_SIZES` (`Real`, m) and
-`PARTICLE_GROUP_IDS` (`int16`, as the original's `short`), all in
+the files): `PARTICLE_POSITIONS` (`Real3`, m), `PARTICLE_SIZES` (`Real`, m),
+`PARTICLE_GROUP_IDS` (`int16`, as the original's `short`) and
+`PARTICLE_VELOCITIES` (`Real3`, m/s), all in
 `PARTICLE_DATA` and saved on disk. `index_of(quantity)` is both its record
 number and its index in the data bag. To add a quantity: add it to `Quantity`,
 give it its row, and enable it where it is made; writing and reading the files
@@ -217,6 +218,62 @@ scope's size from its datasets (all must have the same length;
 `timeset`, entry *i* = the time of `output<i>.h5`, in s, rewritten whole at
 each output as in the original. File names go to HDF5 in UTF-8; every HDF5
 error becomes a `std::runtime_error` naming the file and the reason.
+
+### The simulation (`start_simulation`, `src/kernels/`)
+
+`ParticlesPlaygroundSolver::start_simulation(on_output)` follows the
+original's `start_simulation`:
+
+1. **Initial data from disk.** `read_timeset()` and `read_output(0, quantities)`
+   (a missing file becomes "press Initialize Simulation first"); without
+   `PARTICLE_VELOCITIES` the particles start at rest. The timeset restarts as
+   `{ time of output 0 }`, so outputs 1, 2, ... of an earlier run are replaced.
+2. **GPU.** In `RunMode::gpu` every enabled quantity is copied to the device
+   (`copy_quantity_to_gpu`); the steps get the GPU data bag.
+3. **Loop**, while the time is below `simulation_time`:
+   - `calculate_timestep(configuration, largest speed, |gravity|)`
+     (`solver/timestep.h`: the CFL, viscous and acceleration criteria of the
+     original, over every pair of groups with a fluid), then shortened to land
+     on the next output time `start + interval × k` and on the end. Output times
+     are computed from `k`, never accumulated, and snapped within
+     `1e-9 × interval`, so the timeset holds exact multiples;
+   - `launch_update_velocities_with_gravity_step` (v += g dt), then
+     `launch_update_positions_step` (x += v dt, with the new v: semi-implicit
+     Euler);
+   - at an output time: GPU quantities saved on disk back to the CPU
+     (`copy_quantity_to_cpu`), then `write_output(time)` (the same routine as
+     the initialization: `output<n>.h5` and the whole `timeset.h5`), then
+     `on_output(progress)`, which can return false to stop.
+4. In GPU mode the quantities come back to the CPU at the end, so
+   `get_quantities()` shows the end state on the CPU.
+
+It returns a `SimulationSummary` (steps, outputs written, final time, stopped).
+
+**One implementation for the CPU and the GPU.** The original wrote each step
+three times: a `__host__ __device__` core, a `__global__` kernel, a `_cpu`
+loop, joined by the `LAUNCH_SOLUTION_STEP` macro. Here a step is a struct with
+`__host__ __device__ static void apply(std::size_t particle, arguments...)`,
+and `launch_for_each_particle<Step>(name, run_mode, count, arguments...)`
+(`kernels/for_each_particle.cuh`, a template) runs it in a CUDA kernel of
+`threads_per_block` (256) threads per block, or in a loop on the CPU; a CUDA
+error throws with the step's name. The step finds its quantities in the data
+bag (`data_bag[index_of(quantity)]`), as the original's `DataBagHandler`. The
+largest speed is a reduction: on the GPU `thrust::transform_reduce` (thrust
+comes with CUDA), on the CPU a loop. The kernels are the library `ppg_kernels`
+(`src/kernels/`, `.cu` files compiled by nvcc with `--expt-relaxed-constexpr`
+so device code can call `index_of`); `kernels/particle_motion.h` is plain C++,
+so the solver includes it without CUDA syntax. Lint skips `.cu`/`.cuh` files.
+The CPU loop is not parallel yet (the original used OpenMP).
+
+**In the window** (`MainWindow::start_simulation`, the **Start Simulation**
+button): a fresh solver gets the configuration of the document and the project
+folder, `start_simulation` runs with a callback that writes the progress in
+the status bar and repaints (`processEvents(ExcludeUserInputEvents)`; the
+Solver buttons are disabled), then the last output of the timeset is read
+back from disk into a new `QuantitiesManager` and shown. Tests:
+`tests/test_timestep.cpp`, `tests/test_simulation.cpp` (each step and the
+whole simulation on the CPU and, when there is a CUDA device, on the GPU, the
+two compared; outputs at exact multiples; v = g t; stopping; errors).
 
 ### Initialization: the particles of the volumetric sources
 
@@ -318,10 +375,10 @@ through it:
   written by `run_mode_name` and read by `run_mode_from_name`; the same enum
   says on which side a record of the memory manager is). Each one is optional
   (defaults `default_simulation_time` 1 s, `default_output_interval` 0.01 s,
-  `default_run_mode` GPU) and all are always written. The run mode is not used
-  yet: the initialization makes its data on the CPU, and the simulation steps
-  will read it. The Solver page also has the
-  **Initialize Simulation** button (`initialize_button`);
+  `default_run_mode` GPU) and all are always written. The initialization makes
+  its data on the CPU; `start_simulation` runs where the run mode says. The
+  Solver page also has the **Initialize Simulation** and **Start Simulation**
+  buttons (`initialize_button`, `start_simulation_button`);
 - the particles (`particles` in the file, Particles in the tree) have only
   visualization settings, always written and all in `visualization_defaults()`
   (so a `particles` without one gets it added):
@@ -372,8 +429,11 @@ failed save never leaves a half-written configuration file.
 - **`Real` / `Real3`** (`math_operations.h`) are defined exactly as in the
   original ParticlesPlayground: `Real3` is CUDA's `double3` (or `float3` when
   the CMake option `PPG_SINGLE_PRECISION` is `ON`), so the same type works on
-  host and device. Only the `Real3` operators we need (`+`, `-`, `*`, `/`) have
-  been ported so far; port more when a feature needs them.
+  host and device. Only what we need has been ported so far: the `Real3`
+  operators `+`, `-`, `*`, `/`, and `dot_product(a, b)`, `dot_product(a)` (a · a)
+  and `norm(a)` (the length, `sqrt(dot_product(a))`), all `__host__ __device__`.
+  Use `norm` for every vector length (gravity, speeds, magnitudes), never
+  `sqrt(x * x + ...)` by hand. Port more when a feature needs them.
 - **`PlaygroundSmartBoxDefinition`** is an axis-aligned box. It is defined with
   `set_center_and_dimensions(center, dimensions)` or
   `set_box_bounds(lower, upper)`, and always keeps center, dimensions, lower

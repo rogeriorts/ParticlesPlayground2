@@ -179,6 +179,16 @@ class MainWindow : public QMainWindow
     void on_particles_color_chosen(int combo_index);
     // The Initialize Simulation button
     void on_initialize_simulation();
+    // The Start Simulation button
+    void on_start_simulation();
+    // Runs a solver with the configuration as it is in the window and the project folder
+    // <folder of the configuration file>/<project_name> (ParticlesPlaygroundSolver::
+    // start_simulation): from the files of Initialize Simulation to the simulation time, in the
+    // run mode of the configuration, with an output at each output interval. The status bar
+    // shows each output; the window repaints but takes no input meanwhile. At the end, the last
+    // output is read back from disk and shown. Returns false (red status message and a log
+    // line) on error.
+    bool start_simulation();
     // Initializes a solver with the configuration as it is in the window (saved or not; it needs
     // a file path), with the project folder <folder of the configuration file>/<project_name>:
     // the particles of the volumetric sources go to its quantities manager and are written to
@@ -283,6 +293,7 @@ class MainWindow : public QMainWindow
     QLineEdit *output_interval_edit{nullptr};
     QComboBox *run_mode_combo{nullptr};
     QPushButton *initialize_button{nullptr};
+    QPushButton *start_simulation_button{nullptr};
     QDoubleSpinBox *particles_opacity_spin{nullptr};
     QComboBox *particles_color_combo{nullptr};
 

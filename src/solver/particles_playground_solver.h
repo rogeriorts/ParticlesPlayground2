@@ -3,11 +3,33 @@
 #include <configuration/particles_playground_configuration.h>
 #include <data/playground_smart_box_definition.h>
 #include <filesystem>
+#include <functional>
 #include <solver/io_manager.h>
 #include <solver/particle_initialization_helper.h>
 #include <solver/quantities_manager.h>
 #include <string>
 #include <vector>
+
+// Where a running simulation is, given to the progress callback of start_simulation
+struct SimulationProgress
+{
+    Real time{0};            // simulated time reached, in s
+    Real simulation_time{0}; // where it ends, in s
+    int output_index{0};     // the last output written
+    std::size_t number_of_steps{0};
+};
+
+// What a simulation did
+struct SimulationSummary
+{
+    std::size_t number_of_steps{0};
+    int outputs_written{0}; // after the initial output
+    Real final_time{0};     // in s
+    bool stopped{false};    // stopped by the progress callback before its end
+};
+
+// Called after each output written; returning false stops the simulation
+using SimulationProgressCallback = std::function<bool(const SimulationProgress &)>;
 
 // Heart of the software. It takes a configuration (from a file or from memory) and initializes
 // the simulation from it: for now, the initialization creates the particles of the volumetric
@@ -91,6 +113,27 @@ class ParticlesPlaygroundSolver
     // timeset.h5. The same routine writes every output (time zero at initialization, the next
     // ones during the simulation). Returns the index.
     int write_output(Real time);
+
+    // --- simulation ----------------------------------------------------------------
+    // Runs the simulation, from start_simulation of the original ParticlesPlayground:
+    //   1. the initial data and the timeset are read from the project folder (output0.h5 and
+    //      timeset.h5, written by initialize()); without velocities the particles are at rest,
+    //   2. in GPU run mode (solver > run_mode), every quantity is copied to the GPU,
+    //   3. then, until the time reaches the simulation time (solver > simulation_time), each step
+    //      a. computes the timestep (calculate_timestep, with the largest speed of the
+    //         particles and the size of the gravity), shortened so that it lands exactly on
+    //         the next multiple of the output interval and on the end,
+    //      b. updates the velocities with the gravity, then
+    //      c. the positions with the new velocities (semi-implicit Euler),
+    //      d. and when the time is a multiple of the output interval (solver > output_interval),
+    //         copies the quantities back to the CPU (GPU run mode) and writes them with
+    //         write_output(time): output<n>.h5, and the time added to timeset.h5.
+    // The time starts at the time of output 0, and outputs 1, 2, ... of an earlier run are
+    // replaced. `on_output` (optional) is called after each output; returning false stops.
+    // Needs a project folder (std::logic_error). Throws std::runtime_error if the initial
+    // files cannot be read (initialize first), if no particle group is of a fluid material (no
+    // timestep), or if a step or a file fails.
+    SimulationSummary start_simulation(const SimulationProgressCallback &on_output = {});
 
     // The simulated time of every output written since the initialization, in s
     [[nodiscard]] const std::vector<Real> &get_timeset() const

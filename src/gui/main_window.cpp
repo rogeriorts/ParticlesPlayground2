@@ -2,6 +2,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QCloseEvent>
 #include <QDir>
 #include <QFontDatabase>
@@ -617,10 +619,16 @@ QWidget *MainWindow::build_solver_page()
            "read back from that file"));
     auto *button_row = new QHBoxLayout();
     button_row->addWidget(initialize_button);
+    start_simulation_button = new QPushButton(tr("Start Simulation"));
+    start_simulation_button->setToolTip(
+        tr("Runs the simulation from the initial data written by Initialize Simulation, until "
+           "the simulation time, writing an output at every output interval"));
+    button_row->addWidget(start_simulation_button);
     button_row->addStretch();
     form->addRow(button_row);
 
     connect(initialize_button, &QPushButton::clicked, this, &MainWindow::on_initialize_simulation);
+    connect(start_simulation_button, &QPushButton::clicked, this, &MainWindow::on_start_simulation);
     connect(simulation_time_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_simulation_time_edited);
     connect(output_interval_edit, &QLineEdit::editingFinished, this,
@@ -1767,6 +1775,19 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
             });
         saved =
             save({TreeNode::particles}, QStringLiteral("ui_particles_colored.png"), false) && saved;
+        // A short run (0.1 s, an output every 0.01 s: 10 outputs in tmp\), colored by the speed
+        try_edit(
+            [this]
+            {
+                document.set_simulation_time(0.1);
+                document.set_particles_coloring(ParticleColoring{
+                    Quantity::particle_velocities,
+                    ColorComponent::magnitude,
+                });
+                return TreeSelection{TreeNode::solver};
+            });
+        start_simulation();
+        saved = save({TreeNode::solver}, QStringLiteral("ui_simulation.png"), false) && saved;
     }
     return saved;
 }
@@ -1895,6 +1916,94 @@ void MainWindow::on_particles_opacity_edited(double opacity)
             document.set_particles_opacity(static_cast<Real>(opacity));
             return current_selection();
         });
+}
+
+void MainWindow::on_start_simulation()
+{
+    start_simulation();
+}
+
+bool MainWindow::start_simulation()
+{
+    if (!document.has_file())
+    {
+        show_error(tr("Start Simulation: save the configuration file first, then press "
+                      "Initialize Simulation."));
+        return false;
+    }
+    const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
+    const std::filesystem::path project_folder =
+        document.get_file_path().parent_path() /
+        std::filesystem::u8path(configuration.get_project_name());
+    const std::string run_mode = configuration.get_run_mode() == RunMode::gpu ? "GPU" : "CPU";
+
+    // The window only repaints while the simulation runs: no click or key can start another
+    initialize_button->setEnabled(false);
+    start_simulation_button->setEnabled(false);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QElapsedTimer clock;
+    clock.start();
+    const auto finish = [this]
+    {
+        QApplication::restoreOverrideCursor();
+        initialize_button->setEnabled(true);
+        start_simulation_button->setEnabled(true);
+    };
+    session_log.event("Start Simulation (" + run_mode + "): until " +
+                      std::to_string(configuration.get_simulation_time()) + " s, an output every " +
+                      std::to_string(configuration.get_output_interval()) + " s");
+    try
+    {
+        ParticlesPlaygroundSolver solver;
+        solver.set_configuration(configuration);
+        solver.set_project_folder(project_folder);
+        const SimulationSummary summary = solver.start_simulation(
+            [this](const SimulationProgress &progress)
+            {
+                statusBar()->setStyleSheet(QString());
+                statusBar()->showMessage(tr("Simulating: t = %1 s of %2 s, output %3 written")
+                                             .arg(progress.time)
+                                             .arg(progress.simulation_time)
+                                             .arg(progress.output_index));
+                QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+                return true;
+            });
+
+        // The last output, read back from disk, is what the view shows
+        PlaygroundIOManager reader;
+        reader.set_project_folder(project_folder, IOMode::read);
+        const std::vector<Real> times = reader.read_timeset();
+        const int last_output = static_cast<int>(times.size()) - 1;
+        QuantitiesManager read_back;
+        reader.read_output(last_output, read_back);
+        post_processor->set_particles(read_back);
+        view->renderWindow()->Render();
+        finish();
+
+        const double seconds = static_cast<double>(clock.elapsed()) / 1000.0;
+        session_log.event(
+            "Simulation finished (" + run_mode + ") at t = " + std::to_string(summary.final_time) +
+            " s: " + std::to_string(summary.number_of_steps) + " steps, " +
+            std::to_string(summary.outputs_written) + " outputs written to " +
+            reader.get_outputs_folder().string() + ", timeset of " + std::to_string(times.size()) +
+            " outputs, in " + std::to_string(seconds) + " s; showing output " +
+            std::to_string(last_output) + " (t = " + std::to_string(times.back()) + " s)");
+        show_status(tr("Simulation finished: t = %1 s, %2 steps, %3 outputs, %4 s (%5). Showing "
+                       "output %6.")
+                        .arg(summary.final_time)
+                        .arg(summary.number_of_steps)
+                        .arg(summary.outputs_written)
+                        .arg(seconds, 0, 'f', 1)
+                        .arg(QString::fromStdString(run_mode))
+                        .arg(last_output));
+        return true;
+    }
+    catch (const std::exception &error)
+    {
+        finish();
+        show_error(tr("Start Simulation: %1").arg(to_qstring(error.what())));
+        return false;
+    }
 }
 
 void MainWindow::on_initialize_simulation()
