@@ -52,6 +52,7 @@ TEST_CASE("the solver settings are read from the configuration file")
         ParticlesPlaygroundConfiguration::read_file(data("solver_settings.json"));
     CHECK(configuration.get_simulation_time() == Approx(2.5));
     CHECK(configuration.get_output_interval() == Approx(0.05));
+    CHECK(configuration.get_run_mode() == RunMode::cpu);
 }
 
 TEST_CASE("each solver setting left out has its default value")
@@ -61,6 +62,7 @@ TEST_CASE("each solver setting left out has its default value")
         const auto configuration = read_changed("absent", [](json &c) { c.erase("solver"); });
         CHECK(configuration.get_simulation_time() == Approx(1.0));
         CHECK(configuration.get_output_interval() == Approx(0.01));
+        CHECK(configuration.get_run_mode() == RunMode::gpu);
     }
     SECTION("one setting left out, the other kept")
     {
@@ -74,6 +76,7 @@ TEST_CASE("each solver setting left out has its default value")
         const ParticlesPlaygroundConfiguration empty;
         CHECK(empty.get_simulation_time() == Approx(1.0));
         CHECK(empty.get_output_interval() == Approx(0.01));
+        CHECK(empty.get_run_mode() == RunMode::gpu);
     }
 }
 
@@ -90,6 +93,7 @@ TEST_CASE("the solver settings are always written, right after the domain")
     const auto &settings = written.at("solver");
     CHECK(settings.at("simulation_time").get<double>() == Approx(1.0));
     CHECK(settings.at("output_interval").get<double>() == Approx(0.01));
+    CHECK(settings.at("run_mode") == "gpu");
 }
 
 TEST_CASE("wrong solver settings are refused, and the message says why")
@@ -117,6 +121,23 @@ TEST_CASE("wrong solver settings are refused, and the message says why")
             read_changed("text_interval", [](json &c) { solver(c)["output_interval"] = "often"; }),
             ContainsSubstring("\"output_interval\" must be a number"));
     }
+    SECTION("run mode")
+    {
+        CHECK_THROWS_WITH(
+            read_changed("upper_case_mode", [](json &c) { solver(c)["run_mode"] = "GPU"; }),
+            ContainsSubstring(R"("run_mode" must be "gpu" or "cpu")"));
+        CHECK_THROWS_WITH(read_changed("number_mode", [](json &c) { solver(c)["run_mode"] = 1; }),
+                          ContainsSubstring(R"("run_mode" must be "gpu" or "cpu")"));
+    }
+}
+
+TEST_CASE("the run modes have their names in the configuration file")
+{
+    CHECK(run_mode_name(RunMode::gpu) == "gpu");
+    CHECK(run_mode_name(RunMode::cpu) == "cpu");
+    CHECK(run_mode_from_name("cpu") == RunMode::cpu);
+    CHECK(!run_mode_from_name("Cpu").has_value());
+    CHECK(all_run_modes.front() == RunMode::gpu); // the first in the window
 }
 
 TEST_CASE("setting the solver settings keeps them valid")

@@ -601,6 +601,14 @@ QWidget *MainWindow::build_solver_page()
     output_interval_edit =
         make_number_field(tr("solver > output_interval in the configuration file"));
     form->addRow(tr("Output Interval (s)"), output_interval_edit);
+    run_mode_combo = new QComboBox();
+    for (const RunMode mode : all_run_modes)
+    {
+        run_mode_combo->addItem(mode == RunMode::gpu ? tr("GPU") : tr("CPU"));
+    }
+    run_mode_combo->setToolTip(
+        tr(R"(solver > run_mode in the configuration file ("gpu" or "cpu"))"));
+    form->addRow(tr("Run Mode"), run_mode_combo);
 
     initialize_button = new QPushButton(tr("Initialize Simulation"));
     initialize_button->setToolTip(
@@ -617,6 +625,8 @@ QWidget *MainWindow::build_solver_page()
             &MainWindow::on_simulation_time_edited);
     connect(output_interval_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_output_interval_edited);
+    // activated: only a choice of the user, never a change made while filling the page
+    connect(run_mode_combo, &QComboBox::activated, this, &MainWindow::on_run_mode_chosen);
     return make_page(this, form, nullptr);
 }
 
@@ -1154,6 +1164,12 @@ void MainWindow::refresh_settings_editor()
         settings_title->setText(tr("Solver"));
         show_numbers(simulation_time_edit, {configuration.get_simulation_time()});
         show_numbers(output_interval_edit, {configuration.get_output_interval()});
+        {
+            const auto mode =
+                std::find(all_run_modes.begin(), all_run_modes.end(), configuration.get_run_mode());
+            run_mode_combo->setCurrentIndex(
+                static_cast<int>(std::distance(all_run_modes.begin(), mode)));
+        }
         settings_pages->setCurrentWidget(solver_page);
         break;
     case TreeNode::particles:
@@ -1968,6 +1984,22 @@ void MainWindow::on_simulation_time_edited()
         [this, value]
         {
             document.set_simulation_time(static_cast<Real>(value));
+            return current_selection();
+        });
+}
+
+void MainWindow::on_run_mode_chosen(int combo_index)
+{
+    if (refreshing || combo_index < 0 ||
+        static_cast<std::size_t>(combo_index) >= all_run_modes.size())
+    {
+        return;
+    }
+    const RunMode mode = all_run_modes.at(static_cast<std::size_t>(combo_index));
+    try_edit(
+        [this, mode]
+        {
+            document.set_run_mode(mode);
             return current_selection();
         });
 }

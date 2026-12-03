@@ -53,6 +53,7 @@ constexpr const char *key_kernel_type = "kernel_type";
 constexpr const char *key_solver = "solver";
 constexpr const char *key_simulation_time = "simulation_time";
 constexpr const char *key_output_interval = "output_interval";
+constexpr const char *key_run_mode = "run_mode";
 constexpr const char *key_particles = "particles";
 constexpr const char *key_opacity = "opacity";
 constexpr const char *key_color_by = "color_by";
@@ -1067,7 +1068,7 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
             {
                 fail(0, key_solver,
                      R"(solver: must be written as { "simulation_time": 1.0, )"
-                     R"("output_interval": 0.01 })");
+                     R"("output_interval": 0.01, "run_mode": "gpu" })");
             }
             report.keys.push_back({0, key_solver, KeyStatus::found, ""});
 
@@ -1104,6 +1105,31 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
                       &ParticlesPlaygroundConfiguration::get_simulation_time);
             read_time(key_output_interval, &ParticlesPlaygroundConfiguration::set_output_interval,
                       &ParticlesPlaygroundConfiguration::get_output_interval);
+
+            // run_mode: "gpu" or "cpu"
+            const bool has_run_mode = solver_json.contains(key_run_mode);
+            if (has_run_mode)
+            {
+                const json &mode_json = solver_json.at(key_run_mode);
+                const auto mode = mode_json.is_string()
+                                      ? run_mode_from_name(mode_json.get<std::string>())
+                                      : std::nullopt;
+                if (mode.has_value())
+                {
+                    configuration.set_run_mode(*mode);
+                }
+                else
+                {
+                    fail(1, key_run_mode, R"(solver: "run_mode" must be "gpu" or "cpu")");
+                }
+            }
+            report.keys.push_back({
+                1,
+                key_run_mode,
+                has_run_mode ? KeyStatus::found : KeyStatus::not_in_file,
+                "\"" + std::string(run_mode_name(configuration.get_run_mode())) + "\"" +
+                    (has_run_mode ? "" : " (default)"),
+            });
         }
         else
         {
@@ -1113,7 +1139,8 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
                 KeyStatus::not_in_file,
                 "default values: simulation_time " +
                     describe_number(configuration.get_simulation_time()) + " s, output_interval " +
-                    describe_number(configuration.get_output_interval()) + " s",
+                    describe_number(configuration.get_output_interval()) + " s, run_mode \"" +
+                    std::string(run_mode_name(configuration.get_run_mode())) + "\"",
             });
         }
 
@@ -1328,6 +1355,7 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
     ordered_json solver;
     solver[key_simulation_time] = simulation_time;
     solver[key_output_interval] = output_interval;
+    solver[key_run_mode] = std::string(run_mode_name(run_mode));
     options.emplace_back(key_solver, std::move(solver));
     ordered_json particles;
     ordered_json particles_visualization;
@@ -1895,6 +1923,7 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_solver,
         key_simulation_time,
         key_output_interval,
+        key_run_mode,
         key_particles,
         key_opacity,
         key_color_by,

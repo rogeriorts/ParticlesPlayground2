@@ -313,9 +313,14 @@ through it:
   top-level `gravity` (where it was before) is refused with a hint;
 - the solver settings (`solver` in the file, Solver in the tree): the
   simulation time (`get/set_simulation_time`, s) and the output interval
-  (`get/set_output_interval`, s) are finite and greater than 0. Each one is
-  optional (defaults `default_simulation_time` 1 s, `default_output_interval`
-  0.01 s) and both are always written. The Solver page also has the
+  (`get/set_output_interval`, s) are finite and greater than 0, and the run
+  mode (`get/set_run_mode`) is a `RunMode` (`data/run_mode.h`: `gpu`, `cpu`,
+  written by `run_mode_name` and read by `run_mode_from_name`; the same enum
+  says on which side a record of the memory manager is). Each one is optional
+  (defaults `default_simulation_time` 1 s, `default_output_interval` 0.01 s,
+  `default_run_mode` GPU) and all are always written. The run mode is not used
+  yet: the initialization makes its data on the CPU, and the simulation steps
+  will read it. The Solver page also has the
   **Initialize Simulation** button (`initialize_button`);
 - the particles (`particles` in the file, Particles in the tree) have only
   visualization settings, always written and all in `visualization_defaults()`

@@ -173,6 +173,7 @@ class MainWindow : public QMainWindow
     void on_kernel_type_chosen(int combo_index);
     void on_simulation_time_edited();
     void on_output_interval_edited();
+    void on_run_mode_chosen(int combo_index);
     void on_particles_opacity_edited(double opacity);
     // A choice in the Color by list of the Particles page (its index in coloring_options())
     void on_particles_color_chosen(int combo_index);
@@ -280,6 +281,7 @@ class MainWindow : public QMainWindow
     QComboBox *kernel_type_combo{nullptr};
     QLineEdit *simulation_time_edit{nullptr};
     QLineEdit *output_interval_edit{nullptr};
+    QComboBox *run_mode_combo{nullptr};
     QPushButton *initialize_button{nullptr};
     QDoubleSpinBox *particles_opacity_spin{nullptr};
     QComboBox *particles_color_combo{nullptr};

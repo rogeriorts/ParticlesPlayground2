@@ -254,6 +254,17 @@ TEST_CASE("the simulation time and the output interval are edits; bad values are
     CHECK(document.get_configuration().get_output_interval() == Catch::Approx(0.1));
 }
 
+TEST_CASE("the run mode is an edit")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+    document.set_run_mode(document.get_configuration().get_run_mode());
+    CHECK(!document.is_modified());
+    document.set_run_mode(RunMode::cpu);
+    CHECK(document.is_modified());
+    CHECK(document.get_configuration().get_run_mode() == RunMode::cpu);
+}
+
 TEST_CASE("the opacity of the particles is an edit; a bad opacity is refused")
 {
     ConfigurationDocument document;

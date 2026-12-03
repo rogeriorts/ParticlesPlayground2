@@ -182,6 +182,16 @@ void ConfigurationDocument::set_output_interval(Real interval)
     modified = true;
 }
 
+void ConfigurationDocument::set_run_mode(RunMode mode)
+{
+    if (mode == configuration.get_run_mode())
+    {
+        return;
+    }
+    configuration.set_run_mode(mode);
+    modified = true;
+}
+
 void ConfigurationDocument::set_particles_opacity(Real opacity)
 {
     if (opacity == configuration.get_particles_opacity())

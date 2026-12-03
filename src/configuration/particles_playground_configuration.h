@@ -7,6 +7,7 @@
 #include <data/particle_coloring.h>
 #include <data/particle_group_definition.h>
 #include <data/playground_smart_box_definition.h>
+#include <data/run_mode.h>
 #include <data/volumetric_source.h>
 #include <filesystem>
 #include <optional>
@@ -32,7 +33,7 @@
 //   - the global settings: the gravity is a vector of finite numbers, the maximum expected
 //     velocity a finite number greater than 0,
 //   - the solver settings: the simulation time and the output interval are finite numbers
-//     greater than 0,
+//     greater than 0, the run mode is gpu or cpu,
 //   - the opacity of the particles is a number from 0 to 1, and they are colored by a quantity
 //     saved on disk, or by none.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
@@ -165,7 +166,7 @@ class ParticlesPlaygroundConfiguration
 
     // --- solver settings ---------------------------------------------------------------
     // How the simulation is run ("solver" in the file, Solver in the project tree). Each one is
-    // optional in the file (it then has its default value), and both are always written.
+    // optional in the file (it then has its default value), and all are always written.
 
     // How long the simulation runs, in s (simulated time).
     static constexpr Real default_simulation_time = 1.0;
@@ -184,6 +185,17 @@ class ParticlesPlaygroundConfiguration
     }
     // Throws std::runtime_error if `interval` is not a finite number greater than 0.
     void set_output_interval(Real interval);
+
+    // Where the simulation runs: on the GPU (CUDA) or on the CPU.
+    static constexpr RunMode default_run_mode = RunMode::gpu;
+    [[nodiscard]] RunMode get_run_mode() const
+    {
+        return run_mode;
+    }
+    void set_run_mode(RunMode mode)
+    {
+        run_mode = mode;
+    }
 
     // --- particles (visualization settings only) --------------------------------------
     // How the particles are drawn in the 3D view ("particles" > "visualization_settings" in the
@@ -298,6 +310,7 @@ class ParticlesPlaygroundConfiguration
     KernelType kernel_type{default_kernel_type};
     Real simulation_time{default_simulation_time};
     Real output_interval{default_output_interval};
+    RunMode run_mode{default_run_mode};
     Real particles_opacity{default_particles_opacity};
     ParticleColoring particles_coloring;
 };

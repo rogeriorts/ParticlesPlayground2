@@ -2,17 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <data/run_mode.h>
 #include <memory>
 #include <typeindex>
 #include <typeinfo>
 #include <vector>
-
-// Where data lives, and where a step runs: on the CPU (host) or on the GPU (CUDA device).
-enum class RunMode : std::uint8_t
-{
-    cpu,
-    gpu,
-};
 
 // Frees CUDA device memory (cudaFree)
 struct GpuMemoryDeleter

@@ -107,6 +107,7 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "solver",
                                            "simulation_time",
                                            "output_interval",
+                                           "run_mode",
                                            "particles",
                                            "visualization_settings",
                                            "opacity",
@@ -114,7 +115,7 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "color_component"});
     CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 2, 3, 3, 1,
                                      2, 3, 0, 1, 2, 2, 2, 0, 1, 2, 3, 3, 3, 2, 3,
-                                     3, 3, 0, 1, 1, 2, 0, 1, 1, 0, 1, 2, 2, 2});
+                                     3, 3, 0, 1, 1, 2, 0, 1, 1, 1, 0, 1, 2, 2, 2});
 
     // the top-level keys come in the fixed order, the order of the project tree
     std::vector<std::string> top_level;
@@ -153,6 +154,7 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.keys.at(33).detail == "\"tank\""); // the box region of the domain
     CHECK(find_key(report, "simulation_time")->detail == "2.5 s");
     CHECK(find_key(report, "output_interval")->detail == "0.05 s");
+    CHECK(find_key(report, "run_mode")->detail == "\"gpu\"");
     CHECK(find_key(report, "opacity")->detail == "1");
     CHECK(find_key(report, "color_by")->detail == "\"none\" (one solid color)");
     CHECK(find_key(report, "color_component")->detail == "\"magnitude\" (not used)");
@@ -196,7 +198,7 @@ TEST_CASE("optional keys that are not in the file are reported as absent")
     CHECK(report.keys.at(7).key == "solver");
     CHECK(report.keys.at(7).status == KeyStatus::not_in_file);
     CHECK(report.keys.at(7).detail ==
-          "default values: simulation_time 1 s, output_interval 0.01 s");
+          "default values: simulation_time 1 s, output_interval 0.01 s, run_mode \"gpu\"");
     CHECK(report.keys.at(8).key == "particles");
     CHECK(report.keys.at(8).status == KeyStatus::not_in_file);
     CHECK(report.keys.at(8).detail == "default values: visualization_settings > opacity 1, "

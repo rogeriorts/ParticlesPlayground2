@@ -2,6 +2,7 @@
     "project_name": "solver settings",
     "solver": {
         "simulation_time": 2.5,
-        "output_interval": 0.05
+        "output_interval": 0.05,
+        "run_mode": "cpu"
     }
 }

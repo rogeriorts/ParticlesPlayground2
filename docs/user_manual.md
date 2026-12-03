@@ -781,10 +781,10 @@ inside it) can be left out:
 
 | | |
 |---|---|
-| **Type** | a group of settings: `simulation_time`, `output_interval` (both simulation settings) |
+| **Type** | a group of settings: `simulation_time`, `output_interval`, `run_mode` (all simulation settings) |
 | **Required** | no (default: every setting at its default value) |
 | **In the window** | project tree > **Solver** (after Domain) > Simulation Settings |
-| **Example** | `"solver": { "simulation_time": 1.0, "output_interval": 0.01 }` |
+| **Example** | `"solver": { "simulation_time": 1.0, "output_interval": 0.01, "run_mode": "gpu" }` |
 
 How the simulation is run.
 
@@ -792,6 +792,7 @@ How the simulation is run.
 |---|---|---|
 | `simulation_time` | simulation | optional, default `1.0`. How long the simulation runs, in seconds of simulated time (not of computer time). Greater than 0 |
 | `output_interval` | simulation | optional, default `0.01`. The simulated time, in seconds, between two outputs of the results: with `1.0` and `0.01`, the results are written 100 times. Greater than 0 |
+| `run_mode` | simulation | optional, default `"gpu"`. Where the simulation runs: `"gpu"` on the graphics card (CUDA, much faster for many particles) or `"cpu"` on the processor (lower case). The initialization (Initialize Simulation) runs on the CPU either way; the run mode will be used by the simulation steps |
 
 Solver has no visualization settings.
 
@@ -800,10 +801,11 @@ Settings**:
 
 - **Simulation Time (s)** and **Output Interval (s)**: type a number and press
   Enter or leave the field; numbers like `1e-3` are accepted.
+- **Run Mode**: choose **GPU** or **CPU** in the list.
 - **Initialize Simulation**: prepares the simulation (see "Initializing the
   simulation" below).
 
-![Solver selected: simulation time, output interval and the Initialize Simulation button](images/ui_solver.png)
+![Solver selected: simulation time, output interval, run mode and the Initialize Simulation button](images/ui_solver.png)
 
 **In the configuration file:**
 
@@ -812,13 +814,14 @@ Settings**:
     "project_name": "dam_break_3d",
     "solver": {
         "simulation_time": 1.0,
-        "output_interval": 0.01
+        "output_interval": 0.01,
+        "run_mode": "gpu"
     }
 }
 ```
 
 `solver`, or any setting inside it, can be left out: the default is used. The
-window always writes both, after `domain` (the fixed order of the top-level
+window always writes all three, after `domain` (the fixed order of the top-level
 keys), also when they are the defaults, so the saved file shows the values it
 uses.
 
@@ -980,8 +983,9 @@ the window (File > Open) show them when they read the file.
 | `gravity` misses a coordinate, or one is not a number | `global_settings > gravity: "y" is missing` (or `"z" must be a number`) | Give all three, without quotes. |
 | `maximum_expected_velocity` is 0, negative or not a number | `global_settings: "maximum_expected_velocity" must be greater than 0 (m/s)` (or `must be a number (m/s)`) | Write a number greater than 0, without quotes. |
 | `kernel_type` is not one of the kernels, e.g. `"Wendland"` or `"gaussian"` | `global_settings: "kernel_type" must be "wendland" or "quintic"` | Write `"wendland"` or `"quintic"`, in lower case. |
-| `solver` is not written between braces | `solver: must be written as { "simulation_time": 1.0, "output_interval": 0.01 }` | Follow the example of `solver` in section 4. |
+| `solver` is not written between braces | `solver: must be written as { "simulation_time": 1.0, "output_interval": 0.01, "run_mode": "gpu" }` | Follow the example of `solver` in section 4. |
 | `simulation_time` or `output_interval` is 0, negative or not a number | `solver: "simulation_time" must be greater than 0 (s)` (or `must be a number (s)`) | Write a number greater than 0, without quotes. |
+| `run_mode` is not `"gpu"` nor `"cpu"`, e.g. `"GPU"` | `solver: "run_mode" must be "gpu" or "cpu"` | Write `"gpu"` or `"cpu"`, in lower case. |
 | `particles` is not written between braces | `particles: must be written as { "visualization_settings": { "opacity": 1.0 } }` | Follow the example of `particles` in section 4. |
 | `opacity` written directly in `particles` | `particles: "opacity" only changes the 3D view, so it goes inside "visualization_settings": ...` | Move it into `"visualization_settings"`. |
 | `opacity` is below 0, above 1 or not a number | `particles: "opacity" must be a number from 0 (invisible) to 1 (opaque)` | Write a number from 0 to 1, without quotes. |

@@ -106,6 +106,7 @@ class ConfigurationDocument
     // The solver settings. Each one does nothing if the value is the same.
     void set_simulation_time(Real time);
     void set_output_interval(Real interval);
+    void set_run_mode(RunMode mode);
     // The opacity of the particles in the 3D view. Does nothing if it is the same.
     void set_particles_opacity(Real opacity);
     // What colors the particles. Does nothing if it is the same.

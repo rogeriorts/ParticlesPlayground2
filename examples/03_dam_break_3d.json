@@ -69,7 +69,8 @@
     },
     "solver": {
         "simulation_time": 1.0,
-        "output_interval": 0.01
+        "output_interval": 0.01,
+        "run_mode": "gpu"
     },
     "particles": {
         "visualization_settings": {
