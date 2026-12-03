@@ -262,43 +262,23 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
     const Real *sizes =
         has_sizes ? quantities.get_quantity<Real>(Quantity::particle_sizes, RunMode::cpu) : nullptr;
 
-    // The particles shown: the active ones (removed particles, PARTICLE_IS_ACTIVE false, are
-    // left out; without PARTICLE_IS_ACTIVE every particle is shown)
-    const bool has_activity = quantities.is_enabled(Quantity::particle_is_active) &&
-                              quantities.is_on(Quantity::particle_is_active, RunMode::cpu);
-    const bool *is_active =
-        has_activity ? quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu)
-                     : nullptr;
-    std::vector<std::size_t> shown;
-    shown.reserve(count);
-    for (std::size_t index = 0; index < count; ++index)
-    {
-        if (is_active == nullptr || is_active[index]) // NOLINT: an array of the quantities
-        {
-            shown.push_back(index);
-        }
-    }
-    if (shown.empty())
-    {
-        return;
-    }
-    const auto shown_count = static_cast<vtkIdType>(shown.size());
-
-    // One point per particle shown, with its diameter
+    // One point per particle, with its diameter. Every particle is shown, also the removed ones
+    // (PARTICLE_IS_ACTIVE false: they left the domain); color by PARTICLE_IS_ACTIVE to tell them
+    // apart.
     auto const points = vtkSmartPointer<vtkPoints>::New();
     points->SetDataTypeToDouble();
-    points->SetNumberOfPoints(shown_count);
+    points->SetNumberOfPoints(static_cast<vtkIdType>(count));
     auto const diameters = vtkSmartPointer<vtkDoubleArray>::New();
     diameters->SetName("diameter");
-    diameters->SetNumberOfValues(shown_count);
-    for (vtkIdType id = 0; id < shown_count; ++id)
+    diameters->SetNumberOfValues(static_cast<vtkIdType>(count));
+    for (std::size_t index = 0; index < count; ++index)
     {
-        const std::size_t index = shown[static_cast<std::size_t>(id)];
+        const auto id = static_cast<vtkIdType>(index);
         const Real3 &position = positions[index];
         points->SetPoint(id, position.x, position.y, position.z);
         diameters->SetValue(id, sizes != nullptr ? sizes[index] : default_particle_diameter);
     }
-    particle_count = shown.size();
+    particle_count = count;
     auto const cloud = vtkSmartPointer<vtkPolyData>::New();
     cloud->SetPoints(points);
     cloud->GetPointData()->AddArray(diameters);
@@ -315,10 +295,10 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
         auto const values = vtkSmartPointer<vtkDoubleArray>::New();
         values->SetName(std::string(info.name).c_str());
         values->SetNumberOfComponents(info.data_type == QuantityDataType::real3 ? 3 : 1);
-        values->SetNumberOfTuples(shown_count);
-        for (vtkIdType id = 0; id < shown_count; ++id)
+        values->SetNumberOfTuples(static_cast<vtkIdType>(count));
+        for (std::size_t index = 0; index < count; ++index)
         {
-            const std::size_t index = shown[static_cast<std::size_t>(id)];
+            const auto id = static_cast<vtkIdType>(index);
             switch (info.data_type)
             {
             case QuantityDataType::real3:

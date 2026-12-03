@@ -118,7 +118,7 @@ TEST_CASE("clearing, or quantities without positions, remove the particles from 
     CHECK(post_processor.get_particles_actor() == nullptr);
 }
 
-TEST_CASE("removed particles (PARTICLE_IS_ACTIVE false) are not shown")
+TEST_CASE("removed particles (PARTICLE_IS_ACTIVE false) are shown, with their flag")
 {
     ParticlesPlaygroundPostProcessor post_processor;
     QuantitiesManager quantities;
@@ -126,32 +126,26 @@ TEST_CASE("removed particles (PARTICLE_IS_ACTIVE false) are not shown")
     quantities.enable_quantity_and_copy_from_source(
         Quantity::particle_positions,
         std::vector<Real3>{vector(0, 0, 0), vector(1, 0, 0), vector(2, 0, 0)}, RunMode::cpu);
-    quantities.enable_quantity_and_copy_from_source(
-        Quantity::particle_sizes, std::vector<Real>{0.01, 0.02, 0.03}, RunMode::cpu);
     quantities.enable_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
     bool *active = quantities.get_quantity<bool>(Quantity::particle_is_active, RunMode::cpu);
     active[0] = true;
     active[1] = false;
-    active[2] = true;
+    active[2] = false;
     post_processor.set_particles(quantities);
 
-    CHECK(post_processor.get_particle_count() == 2);
+    CHECK(post_processor.get_particle_count() == 3);
     auto *mapper =
         vtkGlyph3DMapper::SafeDownCast(post_processor.get_particles_actor()->GetMapper());
     auto *points = vtkPolyData::SafeDownCast(mapper->GetInputDataObject(0, 0));
-    REQUIRE(points->GetNumberOfPoints() == 2);
+    REQUIRE(points->GetNumberOfPoints() == 3);
     std::array<double, 3> point{};
-    points->GetPoint(1, point.data()); // the third particle, after the removed one
-    CHECK(point[0] == Approx(2.0));
-    CHECK(points->GetPointData()->GetArray("diameter")->GetTuple1(1) == Approx(0.03));
-    CHECK(points->GetPointData()->GetArray("PARTICLE_SIZES")->GetTuple1(1) == Approx(0.03));
-
-    // every particle removed: nothing is drawn
-    active[0] = false;
-    active[2] = false;
-    post_processor.set_particles(quantities);
-    CHECK(post_processor.get_particles_actor() == nullptr);
-    CHECK(post_processor.get_particle_count() == 0);
+    points->GetPoint(1, point.data()); // the removed particle, where it is
+    CHECK(point[0] == Approx(1.0));
+    // the flag is kept, so the particles can be colored by it (1 active, 0 removed)
+    vtkDataArray *flags = points->GetPointData()->GetArray("PARTICLE_IS_ACTIVE");
+    REQUIRE(flags != nullptr);
+    CHECK(flags->GetTuple1(0) == 1.0);
+    CHECK(flags->GetTuple1(1) == 0.0);
 }
 
 TEST_CASE("particles without sizes get the default diameter")

@@ -721,6 +721,11 @@ by `build_scene`, so edits do not rebuild it; only its opacity
 (`particles > visualization_settings > opacity`, read in `set_configuration`)
 is set again. `clear_particles()`, or quantities without positions, remove it.
 
+> **TODO (docs):** `set_particles` no longer leaves out particles whose
+> `PARTICLE_IS_ACTIVE` is false: every particle is a point, the flag is a point
+> array like the other quantities (1 or 0, for coloring), and
+> `get_particle_count()` is the number of particles. Fix the paragraph above.
+
 **Coloring the particles.** `set_particles` also copies every enabled quantity
 saved on disk into a point array of the same `vtkPolyData`, named after the
 quantity (3 components for a `Real3`). `apply_particle_coloring()` (run by

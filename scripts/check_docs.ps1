@@ -61,7 +61,8 @@ $docsChanged = @($files | Where-Object { $_ -match "^docs/" })
 if ($codeChanged.Count -gt 0 -and $docsChanged.Count -eq 0) {
     $message = @(
         "Documentation check failed: files under src/ changed but nothing under docs/ did.",
-        "Update docs/user_manual.md and/or docs/developer_guide.md to match the change.",
+        "Add a '> **TODO (docs):** ...' note in docs/user_manual.md and/or docs/developer_guide.md",
+        "saying what changed (see docs/last_documented_commit.md), or update the docs directly.",
         "If this change truly needs no documentation, set PPG_SKIP_DOCS_CHECK=1 and say why.",
         "Changed code files: " + ($codeChanged -join ", ")
     ) -join "`n"

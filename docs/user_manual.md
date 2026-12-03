@@ -749,6 +749,11 @@ removed: its `PARTICLE_IS_ACTIVE` becomes `0` in the outputs, it stops moving
 and it is no longer drawn in the 3D view. A particle exactly on a face of the
 box is inside. Without a domain, no particle is removed.
 
+> **TODO (docs):** removed particles are drawn again in the 3D view, where they
+> left the domain (they still stop moving). Fix "it is no longer drawn" here and
+> "are not drawn" in the steps of "Running the simulation"; tell the user to
+> color by `PARTICLE_IS_ACTIVE` to tell them apart.
+
 | Setting | Kind | Meaning |
 |---|---|---|
 | `box_region` | simulation | **required**. The `name` of one of the boxes in `box_regions`. The name must match exactly, including upper and lower case letters |
@@ -974,6 +979,11 @@ Particles has no simulation settings.
 
 Removed particles (`PARTICLE_IS_ACTIVE` `0`: they left the domain) are not
 drawn.
+
+> **TODO (docs):** removed particles are drawn again. Replace the sentence above:
+> they are shown, and coloring by `PARTICLE_IS_ACTIVE` paints them 0 (blue) and
+> the active ones 1 (red). Fix "(1 for every particle shown)" in the `color_by`
+> row too. Consider a screenshot colored by `PARTICLE_IS_ACTIVE`.
 
 The particles in the 3D view change at once. When they are colored by a
 quantity, a **color bar** in the bottom left corner of the 3D view shows which

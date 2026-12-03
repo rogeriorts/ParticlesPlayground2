@@ -137,11 +137,11 @@ class ParticlesPlaygroundPostProcessor
     // vtkGlyph3DMapper (the same sphere copied at every point, by the GPU), so many particles stay
     // fast. The data is copied: `quantities` can go away. Kept when the scene is rebuilt; replaced
     // by the next call. Without positions, the particles are removed. The camera does not move.
-    // Removed particles (PARTICLE_IS_ACTIVE false: they left the domain) are not shown.
+    // Removed particles (PARTICLE_IS_ACTIVE false: they left the domain) are shown too.
     void set_particles(const QuantitiesManager &quantities);
     // Removes the particles
     void clear_particles();
-    // The number of particles shown (the active ones)
+    // The number of particles shown (all of them, active or not)
     [[nodiscard]] std::size_t get_particle_count() const
     {
         return particle_count;
