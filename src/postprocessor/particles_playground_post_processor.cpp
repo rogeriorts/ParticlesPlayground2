@@ -320,6 +320,12 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
                 values->SetValue(
                     id, quantities.get_quantity<bool>(info.quantity, RunMode::cpu)[index] ? 1 : 0);
                 break;
+            case QuantityDataType::int32:
+                values->SetValue(
+                    id, quantities.get_quantity<std::int32_t>(info.quantity, RunMode::cpu)[index]);
+                break;
+            case QuantityDataType::neighbors_pair: // not a quantity of the particles
+                break;
             }
         }
         cloud->GetPointData()->AddArray(values);

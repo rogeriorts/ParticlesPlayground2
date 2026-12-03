@@ -46,6 +46,34 @@ void MemoryManager::set_scope_size(std::size_t scope, std::size_t count)
     scope_sizes.at(scope) = count;
 }
 
+void MemoryManager::resize_scope(std::size_t scope, std::size_t count)
+{
+    scope_sizes.at(scope) = count;
+    for (std::size_t id = 0; id < records.size(); ++id)
+    {
+        Record &record = records[id];
+        if (!record.registered || record.scope != scope)
+        {
+            continue;
+        }
+        record.count = count;
+        if (record.on_cpu)
+        {
+            allocate_cpu(id);
+        }
+        if (record.on_gpu)
+        {
+            allocate_gpu(id);
+            const std::size_t bytes = count * record.element_size;
+            if (bytes > 0)
+            {
+                check_cuda(cudaMemset(record.gpu_data.get(), 0, bytes),
+                           "cannot fill GPU memory with zeros");
+            }
+        }
+    }
+}
+
 std::size_t MemoryManager::get_scope_size(std::size_t scope) const
 {
     return scope_sizes.at(scope);

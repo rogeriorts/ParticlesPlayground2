@@ -21,6 +21,7 @@ list(APPEND TESTS_LIST
   test_quantities_and_outputs
   test_timestep
   test_simulation
+  test_neighbor_search
 )
 
 foreach(test IN LISTS TESTS_LIST)

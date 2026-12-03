@@ -1,6 +1,7 @@
 #include <solver/particles_playground_solver.h>
 
 #include <kernels/particle_motion.h>
+#include <solver/neighbor_search.h>
 #include <solver/timestep.h>
 #include <solver/volumetric_source_filling.h>
 
@@ -104,11 +105,33 @@ void ParticlesPlaygroundSolver::initialize()
     quantities.enable_quantity_and_copy_from_source(Quantity::particle_velocities,
                                                     helper.particle_velocities, RunMode::cpu);
     enable_all_particles_active(quantities);
+    enable_particle_group_quantities();
 
-    // 3. written to disk as the output of time zero
+    // 3. the neighbors, for NUMBER_OF_NEIGHBORS (the data is on the CPU)
+    (void)search_particle_neighbors(quantities, RunMode::cpu, configuration.get_kernel_type());
+
+    // 4. written to disk as the output of time zero
     timeset.clear();
     write_output(0.0);
     initialized = true;
+}
+
+void ParticlesPlaygroundSolver::enable_particle_group_quantities()
+{
+    const auto &groups = configuration.get_particle_groups();
+    std::vector<Real> smoothing_lengths;
+    smoothing_lengths.reserve(groups.size());
+    for (const ParticleGroupDefinition &group : groups)
+    {
+        smoothing_lengths.push_back(group.get_smoothing_length());
+    }
+    if (quantities.is_enabled(Quantity::particle_group_smoothing_lengths))
+    {
+        quantities.disable_quantity(Quantity::particle_group_smoothing_lengths);
+    }
+    quantities.set_scope_size(QuantityScope::particle_group_data, groups.size());
+    quantities.enable_quantity_and_copy_from_source(Quantity::particle_group_smoothing_lengths,
+                                                    smoothing_lengths, RunMode::cpu);
 }
 
 int ParticlesPlaygroundSolver::write_output(Real time)
@@ -180,6 +203,7 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
     {
         enable_all_particles_active(quantities);
     }
+    enable_particle_group_quantities();
     timeset = {times.front()};
     initialized = true;
 
@@ -228,6 +252,7 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
         if (std::abs(time - next_output_time) <= tolerance)
         {
             time = next_output_time; // exactly the multiple of the output interval
+            (void)search_particle_neighbors(quantities, run_mode, configuration.get_kernel_type());
             if (run_mode == RunMode::gpu)
             {
                 copy_quantities(quantities, RunMode::cpu);

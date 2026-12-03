@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cuda_runtime_api.h>
 #include <filesystem>
 #include <kernels/particle_motion.h>
@@ -320,6 +321,36 @@ TEST_CASE("particles that leave the domain are removed and stop moving")
     }
 }
 
+TEST_CASE("every output has the number of neighbors of each particle, from the search")
+{
+    const RunMode run_mode = run_mode_to_test();
+    ParticlesPlaygroundSolver solver;
+    initialize(solver, falling_column(run_mode),
+               run_mode == RunMode::cpu ? "neighbors_cpu" : "neighbors_gpu");
+    (void)solver.start_simulation();
+
+    PlaygroundIOManager reader;
+    reader.set_project_folder(solver.get_io_manager().get_project_folder(), IOMode::read);
+    // The lattice of 9 x 9 x 9 particles 0.01 m apart, smoothing length 1.3 x 0.01 m
+    // (Wendland, reach 2.6 spacings): the center particle has 80 neighbors, a corner 19
+    // (i^2 + j^2 + k^2 <= 6 with i, j, k >= 0, not all 0: 3 + 3 + 1 + 3 + 6 + 3). It falls as a
+    // block, so it stays so in every output.
+    const std::size_t center = 4 + (9 * 4) + (81 * 4);
+    for (const int output : {0, 5})
+    {
+        QuantitiesManager read;
+        reader.read_output(output, read);
+        REQUIRE(read.is_enabled(Quantity::number_of_neighbors));
+        const auto *numbers =
+            read.get_quantity<std::int32_t>(Quantity::number_of_neighbors, RunMode::cpu);
+        CHECK(numbers[center] == 80);
+        CHECK(numbers[0] == 19);
+        // the arrays of the search stay in memory, not in the files
+        CHECK(!read.is_enabled(Quantity::particle_neighbors));
+        CHECK(!read.is_enabled(Quantity::grid_cell_particle_counts));
+    }
+}
+
 TEST_CASE("the CPU and the GPU give the same simulation")
 {
     if (!has_gpu())
@@ -342,6 +373,12 @@ TEST_CASE("the CPU and the GPU give the same simulation")
         CHECK(gpu[index].y == Approx(cpu[index].y).epsilon(1e-12));
     }
     CHECK(on_gpu.get_timeset() == on_cpu.get_timeset());
+    const auto *cpu_neighbors = on_cpu.get_quantities().get_quantity<std::int32_t>(
+        Quantity::number_of_neighbors, RunMode::cpu);
+    const auto *gpu_neighbors = on_gpu.get_quantities().get_quantity<std::int32_t>(
+        Quantity::number_of_neighbors, RunMode::cpu);
+    CHECK(
+        std::equal(cpu_neighbors, cpu_neighbors + on_cpu.get_number_of_particles(), gpu_neighbors));
 }
 
 TEST_CASE("the progress callback sees each output and can stop the simulation")

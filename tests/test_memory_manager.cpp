@@ -76,6 +76,43 @@ TEST_CASE("the CPU data bag has the address of every record, by record number")
     CHECK(memory.get_scope_size(scope_a) == 5); // the scope sizes are kept
 }
 
+TEST_CASE("resizing a scope gives its records the new size, filled with zeros, on each side")
+{
+    MemoryManager memory(2, 3);
+    memory.set_scope_size(scope_a, 2);
+    memory.set_scope_size(scope_b, 3);
+    const std::vector<int> source{5, 6};
+    memory.register_and_copy_record<int>(0, scope_a, source.data(), RunMode::cpu);
+    memory.register_record<double>(1, scope_b, RunMode::cpu);
+    const bool gpu = has_gpu();
+    if (gpu)
+    {
+        memory.copy_to_gpu(0);
+    }
+
+    memory.resize_scope(scope_a, 6);
+    CHECK(memory.get_scope_size(scope_a) == 6);
+    CHECK(memory.get_record_count(0) == 6);
+    CHECK(memory.get_data_addresses(RunMode::cpu)[0] == memory.get_data<int>(0, RunMode::cpu));
+    for (std::size_t index = 0; index < 6; ++index)
+    {
+        CHECK(memory.get_data<int>(0, RunMode::cpu)[index] == 0); // the data is not kept
+    }
+    CHECK(memory.get_record_count(1) == 3); // other scopes do not change
+    if (gpu)
+    {
+        REQUIRE(memory.is_allocated(0, RunMode::gpu));
+        std::vector<int> back(6, -1);
+        REQUIRE(cudaMemcpy(back.data(), memory.get_data<int>(0, RunMode::gpu), 6 * sizeof(int),
+                           cudaMemcpyDeviceToHost) == cudaSuccess);
+        CHECK(back == std::vector<int>(6, 0));
+    }
+
+    // Records registered after it get the new size too
+    memory.register_record<int>(2, scope_a, RunMode::cpu);
+    CHECK(memory.get_record_count(2) == 6);
+}
+
 TEST_CASE("records go to the GPU and back, and kernels find them in the GPU data bag")
 {
     if (!has_gpu())

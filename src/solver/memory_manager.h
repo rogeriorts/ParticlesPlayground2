@@ -35,7 +35,7 @@ using GpuMemory = std::unique_ptr<void, GpuMemoryDeleter>;
 //   - get_data<T> checks that T is the type the record was registered with,
 //   - memory is freed by RAII (std::vector on the CPU, GpuMemory on the GPU),
 //   - CUDA errors throw std::runtime_error with CUDA's message.
-// Not yet ported: resizing a scope with its data, and the memory pool of temporary arrays.
+// Not yet ported: resizing a scope keeping its data, and the memory pool of temporary arrays.
 class MemoryManager
 {
   public:
@@ -49,6 +49,11 @@ class MemoryManager
     // The number of entries of every record of `scope`. Takes effect for the records registered
     // after it.
     void set_scope_size(std::size_t scope, std::size_t count);
+    // Sets the size of `scope` and gives every record of it already registered that many
+    // entries, on each side it is on, filled with zeros: its data is NOT kept (as the
+    // original's reallocate_whole_scope_data). For arrays that are rebuilt after it, such as
+    // the grid and the list of neighbors.
+    void resize_scope(std::size_t scope, std::size_t count);
     [[nodiscard]] std::size_t get_scope_size(std::size_t scope) const;
 
     // Registers record `id` of `scope`, of the size of its scope, filled with zeros, on the

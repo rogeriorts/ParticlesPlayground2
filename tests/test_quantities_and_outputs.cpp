@@ -121,11 +121,24 @@ TEST_CASE("the quantities have the names, scopes and types of the original")
     CHECK(name_of(Quantity::particle_is_active) == "PARTICLE_IS_ACTIVE");
     CHECK(info_of(Quantity::particle_is_active).data_type == QuantityDataType::boolean);
     CHECK(size_of(QuantityDataType::boolean) == 1);
+    CHECK(name_of(Quantity::number_of_neighbors) == "NUMBER_OF_NEIGHBORS");
+    CHECK(info_of(Quantity::number_of_neighbors).data_type == QuantityDataType::int32);
+    // Saved on disk: the quantities of the particles that describe them. The arrays of the
+    // neighbor search (the grid, the list of pairs, ...) stay in memory.
+    std::vector<std::string> saved;
     for (const QuantityInfo &info : quantity_table)
     {
-        CHECK(info.scope == QuantityScope::particle_data);
-        CHECK(info.saved_on_disk);
+        if (info.saved_on_disk)
+        {
+            CHECK(info.scope == QuantityScope::particle_data);
+            saved.emplace_back(info.name);
+        }
     }
+    CHECK(saved == std::vector<std::string>{"PARTICLE_POSITIONS", "PARTICLE_SIZES",
+                                            "PARTICLE_GROUP_IDS", "PARTICLE_VELOCITIES",
+                                            "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS"});
+    CHECK(info_of(Quantity::particle_neighbors).scope == QuantityScope::particle_neighbors_data);
+    CHECK(name_of(QuantityScope::grid_data) == "GRID_DATA");
 }
 
 TEST_CASE("a quantity is enabled with a copy of its helper array, of the size of its scope")

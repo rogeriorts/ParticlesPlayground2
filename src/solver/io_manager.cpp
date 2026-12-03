@@ -26,6 +26,15 @@ H5::CompType real3_type()
     return type;
 }
 
+// A NeighborsPair as the compound { home_id, near_id }
+H5::CompType neighbors_pair_type()
+{
+    H5::CompType const type(sizeof(NeighborsPair));
+    type.insertMember("home_id", HOFFSET(NeighborsPair, home_id), H5::PredType::NATIVE_INT32);
+    type.insertMember("near_id", HOFFSET(NeighborsPair, near_id), H5::PredType::NATIVE_INT32);
+    return type;
+}
+
 // Calls `action` with the HDF5 type, in memory and in the file, of a quantity type. The type
 // is passed by reference: a CompType copied into a DataType would lose its compound part.
 template <class Action> void with_hdf5_type(QuantityDataType type, Action action)
@@ -46,6 +55,12 @@ template <class Action> void with_hdf5_type(QuantityDataType type, Action action
         // for an unsigned byte)
         action(H5::PredType::NATIVE_INT8);
         return;
+    case QuantityDataType::int32:
+        action(H5::PredType::NATIVE_INT32);
+        return;
+    case QuantityDataType::neighbors_pair:
+        action(neighbors_pair_type());
+        return;
     }
     throw std::logic_error("io manager: unknown data type");
 }
@@ -57,9 +72,11 @@ H5T_class_t hdf5_class(QuantityDataType type)
     case QuantityDataType::real:
         return H5T_FLOAT;
     case QuantityDataType::real3:
+    case QuantityDataType::neighbors_pair:
         return H5T_COMPOUND;
     case QuantityDataType::int16:
     case QuantityDataType::boolean:
+    case QuantityDataType::int32:
         return H5T_INTEGER;
     }
     throw std::logic_error("io manager: unknown data type");
@@ -297,6 +314,12 @@ void PlaygroundIOManager::read_output(int index, QuantitiesManager &quantities) 
                         break;
                     case QuantityDataType::boolean:
                         quantities.enable_quantity<bool>(info.quantity, RunMode::cpu);
+                        break;
+                    case QuantityDataType::int32:
+                        quantities.enable_quantity<std::int32_t>(info.quantity, RunMode::cpu);
+                        break;
+                    case QuantityDataType::neighbors_pair:
+                        quantities.enable_quantity<NeighborsPair>(info.quantity, RunMode::cpu);
                         break;
                     }
                     if (length > 0)

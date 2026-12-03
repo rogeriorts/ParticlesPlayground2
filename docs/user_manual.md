@@ -110,17 +110,17 @@ next time. **View > Reset layout** puts back the starting sizes.
 **How the project tree matches the file.** Each option at the top level of the
 configuration file is an item of the tree:
 
-| In the configuration file | In the project tree |
-|---|---|
-| `project_name` | **Project** |
-| `global_settings` | **Global Settings** |
-| `box_regions` | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
-| `materials` | **Materials**. Each material is a child of Materials, shown with its name and its kind, e.g. "water (fluid)" |
-| `particle_groups` | **Particle Groups**. Each particle group is a child of Particle Groups, shown with its name |
-| `sources` | **Sources**. Each volumetric source is a child of Sources, shown with its name |
-| `domain` | **Domain** |
-| `solver` | **Solver** |
-| `particles` | **Particles** |
+| In the configuration file | In the project tree                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `project_name`            | **Project**                                                                                                  |
+| `global_settings`         | **Global Settings**                                                                                          |
+| `box_regions`             | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
+| `materials`               | **Materials**. Each material is a child of Materials, shown with its name and its kind, e.g. "water (fluid)" |
+| `particle_groups`         | **Particle Groups**. Each particle group is a child of Particle Groups, shown with its name                  |
+| `sources`                 | **Sources**. Each volumetric source is a child of Sources, shown with its name                               |
+| `domain`                  | **Domain**                                                                                                   |
+| `solver`                  | **Solver**                                                                                                   |
+| `particles`               | **Particles**                                                                                                |
 
 What is *inside* an option appears either as children in the tree (the box
 regions under Regions, the materials under Materials, the particle groups
@@ -906,6 +906,15 @@ The initialization writes output 0 and a timeset of one entry, `0`. The
 simulation then adds an output every `output_interval` seconds, each with its
 time in the timeset. If the folder has outputs of an earlier run with higher
 numbers, they are not deleted: the timeset lists the outputs of the last run.
+
+> **TODO (docs):** the outputs have a new dataset `NUMBER_OF_NEIGHBORS` in
+> `PARTICLE_DATA` (32 bit integers): for each particle, how many particles are
+> closer than the reach of the kernel (Wendland: 2 h, quintic: 3 h, with h the
+> mean smoothing length of the two; strictly closer). Removed particles have 0
+> and are nobody's neighbor. It is computed by a neighbor search just before
+> every output, also output 0 of the initialization. Add it to the table of the
+> output files, to the steps of "Running the simulation", and to the
+> `color_by` choices (it is a quantity saved on disk, so **Color by** lists it).
 
 **Running the simulation.** After **Initialize Simulation**, press **Start
 Simulation** on the Solver page. The window then:

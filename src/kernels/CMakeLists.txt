@@ -2,6 +2,8 @@
 # implementation (see for_each_particle.cuh). Compiled by nvcc.
 add_library(ppg_kernels STATIC
   for_each_particle.cuh
+  neighbor_search.cu
+  neighbor_search.h
   particle_motion.cu
   particle_motion.h
 )

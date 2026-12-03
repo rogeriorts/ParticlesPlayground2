@@ -3,6 +3,8 @@ add_library(ppg_solver STATIC
   io_manager.h
   memory_manager.cpp
   memory_manager.h
+  neighbor_search.cpp
+  neighbor_search.h
   particle_initialization_helper.h
   particles_playground_solver.cpp
   particles_playground_solver.h

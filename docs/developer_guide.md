@@ -190,6 +190,18 @@ number and its index in the data bag. To add a quantity: add it to `Quantity`,
 give it its row, and enable it where it is made; writing and reading the files
 need no change.
 
+> **TODO (docs):** new scopes `GRID_DATA` (per cell), `PARTICLE_NEIGHBORS_DATA`
+> (per pair) and `PARTICLE_GROUP_DATA` (per group); new data types `int32`
+> (`NATIVE_INT32` in the files) and `neighbors_pair` (`NeighborsPair`,
+> `data/neighbors_pair.h`, compound `home_id`, `near_id`). New quantities:
+> `NUMBER_OF_NEIGHBORS` (saved) and, not saved, `PARTICLE_NEIGHBORS_COUNT`,
+> `INDEX_OF_FIRST_PARTICLE_NEIGHBOR`, `PARTICLE_CELL_INDEX`,
+> `GRID_TO_PARTICLE_MAPPER`, `GRID_CELL_PARTICLE_COUNTS`,
+> `GRID_CELL_FIRST_PARTICLE`, `PARTICLE_NEIGHBORS`,
+> `PARTICLE_GROUP_SMOOTHING_LENGTHS`. `MemoryManager::resize_scope` /
+> `QuantitiesManager::resize_scope` resize a scope with its records (data not
+> kept, zeros). Update the list and the "Not ported yet" note.
+
 **For CUDA kernels.** As in the original (`launch_same_phase_pressure_filter`),
 a kernel gets `quantities.get_data_bag(RunMode::gpu)` (one device pointer) and
 finds a quantity at `data_bag[index_of(quantity)]`, or gets one array with
@@ -278,6 +290,20 @@ over a `counting_iterator` (thrust comes with CUDA), on the CPU a loop. The kern
 so device code can call `index_of`); `kernels/particle_motion.h` is plain C++,
 so the solver includes it without CUDA syntax. Lint skips `.cu`/`.cuh` files.
 The CPU loop is not parallel yet (the original used OpenMP).
+
+> **TODO (docs):** document the neighbor search (`solver/neighbor_search.h`,
+> `kernels/neighbor_search.h/.cu`), from the original's `neighbors_search_sph`:
+> one list (no boundary particles yet); grid around the active particles
+> (`launch_active_particles_bounds`, `make_neighbor_grid`: cells of the largest
+> reach, enlarged above max(4096, 4 x particles) cells); counting sort of the
+> particles by cell (count per cell, exclusive scan, place with an atomic
+> cursor) instead of the original's dense mapper with a max per cell; count the
+> pairs per home, exclusive scan into `INDEX_OF_FIRST_PARTICLE_NEIGHBOR`, grow
+> `PARTICLE_NEIGHBORS_DATA` if needed, store; home = larger smoothing length,
+> or lower index within 0.1%; `NUMBER_OF_NEIGHBORS` = both particles of every
+> pair (atomic adds on the GPU). Called in `initialize()` (CPU) and before every
+> output of `start_simulation` (run mode). Tests: `tests/test_neighbor_search.cpp`
+> (brute force comparison on CPU and GPU, lattice of 80 neighbors).
 
 **In the window** (`MainWindow::start_simulation`, the **Start Simulation**
 button): a fresh solver gets the configuration of the document and the project

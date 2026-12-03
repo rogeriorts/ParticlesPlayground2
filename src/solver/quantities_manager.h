@@ -29,6 +29,12 @@ class QuantitiesManager
     {
         return memory.get_scope_size(index_of(scope));
     }
+    // A new size for a scope whose quantities are already enabled: they get that many entries,
+    // filled with zeros (their data is not kept; see MemoryManager::resize_scope).
+    void resize_scope(QuantityScope scope, std::size_t count)
+    {
+        memory.resize_scope(index_of(scope), count);
+    }
 
     // Enables a quantity filled with zeros. T must be its type (std::logic_error otherwise, or
     // if it is already enabled).

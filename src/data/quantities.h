@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <data/math_operations.h>
+#include <data/neighbors_pair.h>
 #include <string_view>
 #include <type_traits>
 
@@ -16,12 +17,18 @@
 // A scope: the records of a scope all have one entry per item of the scope.
 enum class QuantityScope : std::uint8_t
 {
-    particle_data, // one entry per particle
+    particle_data,           // one entry per particle
+    grid_data,               // one entry per cell of the grid of the neighbor search
+    particle_neighbors_data, // one entry per pair of neighbors (room for at least all of them)
+    particle_group_data,     // one entry per particle group, in the order of particle_groups
 };
-inline constexpr std::size_t number_of_quantity_scopes = 1;
+inline constexpr std::size_t number_of_quantity_scopes = 4;
 
 inline constexpr std::array<std::string_view, number_of_quantity_scopes> quantity_scope_names{
     "PARTICLE_DATA",
+    "GRID_DATA",
+    "PARTICLE_NEIGHBORS_DATA",
+    "PARTICLE_GROUP_DATA",
 };
 
 enum class Quantity : std::uint8_t
@@ -31,16 +38,28 @@ enum class Quantity : std::uint8_t
     particle_group_ids,  // int16, the index of the particle group (short in the original)
     particle_velocities, // Real3, m/s
     particle_is_active,  // bool, false once the particle has left the domain (it is removed)
+    // The neighbor search (search_particle_neighbors)
+    number_of_neighbors,              // int32, all the neighbors of the particle (0 if removed)
+    particle_neighbors_count,         // int32, the pairs the particle is home of
+    index_of_first_particle_neighbor, // int32, where its pairs start in PARTICLE_NEIGHBORS
+    particle_cell_index,              // int32, its cell in the grid (-1 if removed)
+    grid_to_particle_mapper,          // int32, the active particles sorted by cell
+    grid_cell_particle_counts,        // int32, per cell: its number of particles
+    grid_cell_first_particle,         // int32, per cell: where they start in the mapper
+    particle_neighbors,               // NeighborsPair, the list of neighbors (each pair once)
+    particle_group_smoothing_lengths, // Real, m, per group: kernel factor x size
 };
-inline constexpr std::size_t number_of_quantities = 5;
+inline constexpr std::size_t number_of_quantities = 14;
 
 // The type of one entry, which is also the type written in the files
 enum class QuantityDataType : std::uint8_t
 {
-    real,    // Real
-    real3,   // Real3 (x, y, z)
-    int16,   // std::int16_t
-    boolean, // bool, written in the files as 8 bit integers (0 or 1)
+    real,           // Real
+    real3,          // Real3 (x, y, z)
+    int16,          // std::int16_t
+    boolean,        // bool, written in the files as 8 bit integers (0 or 1)
+    int32,          // std::int32_t
+    neighbors_pair, // NeighborsPair (home_id, near_id)
 };
 
 struct QuantityInfo
@@ -88,6 +107,69 @@ inline constexpr std::array<QuantityInfo, number_of_quantities> quantity_table{
             QuantityScope::particle_data,
             QuantityDataType::boolean,
             true,
+        },
+        {
+            Quantity::number_of_neighbors,
+            "NUMBER_OF_NEIGHBORS",
+            QuantityScope::particle_data,
+            QuantityDataType::int32,
+            true,
+        },
+        {
+            Quantity::particle_neighbors_count,
+            "PARTICLE_NEIGHBORS_COUNT",
+            QuantityScope::particle_data,
+            QuantityDataType::int32,
+            false,
+        },
+        {
+            Quantity::index_of_first_particle_neighbor,
+            "INDEX_OF_FIRST_PARTICLE_NEIGHBOR",
+            QuantityScope::particle_data,
+            QuantityDataType::int32,
+            false,
+        },
+        {
+            Quantity::particle_cell_index,
+            "PARTICLE_CELL_INDEX",
+            QuantityScope::particle_data,
+            QuantityDataType::int32,
+            false,
+        },
+        {
+            Quantity::grid_to_particle_mapper,
+            "GRID_TO_PARTICLE_MAPPER",
+            QuantityScope::particle_data,
+            QuantityDataType::int32,
+            false,
+        },
+        {
+            Quantity::grid_cell_particle_counts,
+            "GRID_CELL_PARTICLE_COUNTS",
+            QuantityScope::grid_data,
+            QuantityDataType::int32,
+            false,
+        },
+        {
+            Quantity::grid_cell_first_particle,
+            "GRID_CELL_FIRST_PARTICLE",
+            QuantityScope::grid_data,
+            QuantityDataType::int32,
+            false,
+        },
+        {
+            Quantity::particle_neighbors,
+            "PARTICLE_NEIGHBORS",
+            QuantityScope::particle_neighbors_data,
+            QuantityDataType::neighbors_pair,
+            false,
+        },
+        {
+            Quantity::particle_group_smoothing_lengths,
+            "PARTICLE_GROUP_SMOOTHING_LENGTHS",
+            QuantityScope::particle_group_data,
+            QuantityDataType::real,
+            false,
         },
     },
 };
@@ -145,6 +227,14 @@ template <class T> constexpr QuantityDataType data_type_of()
     {
         return QuantityDataType::boolean;
     }
+    else if constexpr (std::is_same_v<T, std::int32_t>)
+    {
+        return QuantityDataType::int32;
+    }
+    else if constexpr (std::is_same_v<T, NeighborsPair>)
+    {
+        return QuantityDataType::neighbors_pair;
+    }
     else
     {
         static_assert(std::is_same_v<T, std::int16_t>, "not a type of a quantity");
@@ -168,6 +258,10 @@ constexpr std::size_t size_of(QuantityDataType type)
         return sizeof(std::int16_t);
     case QuantityDataType::boolean:
         return sizeof(bool);
+    case QuantityDataType::int32:
+        return sizeof(std::int32_t);
+    case QuantityDataType::neighbors_pair:
+        return sizeof(NeighborsPair);
     }
     return 0;
 }
