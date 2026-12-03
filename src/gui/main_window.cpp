@@ -18,6 +18,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeySequence>
 #include <QLabel>
@@ -26,6 +27,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPushButton>
 #include <QPixmap>
 #include <QPoint>
 #include <QRect>
@@ -416,6 +418,8 @@ QWidget *MainWindow::build_project_tree()
     global_settings_item =
         make_tree_item(nullptr, tr("Global Settings"), TreeNode::global_settings);
     global_settings_item->setToolTip(0, tr("global_settings"));
+    solver_item = make_tree_item(nullptr, tr("Solver"), TreeNode::solver);
+    solver_item->setToolTip(0, tr("solver"));
     const std::map<std::string, QTreeWidgetItem *> item_of_key{
         {"project_name", project_item},
         {"box_regions", regions_item},
@@ -424,6 +428,7 @@ QWidget *MainWindow::build_project_tree()
         {"particle_groups", groups_item},
         {"sources", sources_item},
         {"global_settings", global_settings_item},
+        {"solver", solver_item},
     };
     for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
     {
@@ -467,6 +472,7 @@ QWidget *MainWindow::build_settings_editor()
     material_page = build_material_page();
     group_page = build_group_page();
     global_settings_page = build_global_settings_page();
+    solver_page = build_solver_page();
     for (QWidget *page : {
              empty_page,
              project_page,
@@ -476,6 +482,7 @@ QWidget *MainWindow::build_settings_editor()
              material_page,
              group_page,
              global_settings_page,
+             solver_page,
          })
     {
         settings_pages->addWidget(page);
@@ -566,6 +573,31 @@ QWidget *MainWindow::build_global_settings_page()
             &MainWindow::on_maximum_expected_velocity_edited);
     // activated: only a choice of the user, never a change made while filling the page
     connect(kernel_type_combo, &QComboBox::activated, this, &MainWindow::on_kernel_type_chosen);
+    return make_page(this, form, nullptr);
+}
+
+QWidget *MainWindow::build_solver_page()
+{
+    auto *form = new QFormLayout();
+    simulation_time_edit =
+        make_number_field(tr("solver > simulation_time in the configuration file"));
+    form->addRow(tr("Simulation Time (s)"), simulation_time_edit);
+    output_interval_edit =
+        make_number_field(tr("solver > output_interval in the configuration file"));
+    form->addRow(tr("Output Interval (s)"), output_interval_edit);
+
+    // Not connected yet: the initialization of the simulation is still to be written
+    initialize_button = new QPushButton(tr("Initialize Simulation"));
+    initialize_button->setToolTip(tr("Prepares the simulation (not available yet)"));
+    auto *button_row = new QHBoxLayout();
+    button_row->addWidget(initialize_button);
+    button_row->addStretch();
+    form->addRow(button_row);
+
+    connect(simulation_time_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_simulation_time_edited);
+    connect(output_interval_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_output_interval_edited);
     return make_page(this, form, nullptr);
 }
 
@@ -1064,6 +1096,12 @@ void MainWindow::refresh_settings_editor()
         settings_pages->setCurrentWidget(global_settings_page);
         break;
     }
+    case TreeNode::solver:
+        settings_title->setText(tr("Solver"));
+        show_numbers(simulation_time_edit, {configuration.get_simulation_time()});
+        show_numbers(output_interval_edit, {configuration.get_output_interval()});
+        settings_pages->setCurrentWidget(solver_page);
+        break;
     case TreeNode::box:
         settings_title->setText((items.size() > 1 ? tr("Box regions") : tr("Box region")) + count);
         refresh_box_page(selected_indices(TreeNode::box), selection.index);
@@ -1427,6 +1465,8 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
         return domain_item;
     case TreeNode::global_settings:
         return global_settings_item;
+    case TreeNode::solver:
+        return solver_item;
     case TreeNode::box:
         return regions_item->child(static_cast<int>(selection.index));
     case TreeNode::sources:
@@ -1590,6 +1630,7 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
     saved = save({TreeNode::domain}, QStringLiteral("ui_domain.png"), false) && saved;
     saved =
         save({TreeNode::global_settings}, QStringLiteral("ui_global_settings.png"), false) && saved;
+    saved = save({TreeNode::solver}, QStringLiteral("ui_solver.png"), false) && saved;
     saved = save({TreeNode::regions}, QStringLiteral("ui_add_box_region.png"), true) && saved;
     update_actions(); // the menu shows the texts of the selected item
     saved =
@@ -1720,6 +1761,46 @@ void MainWindow::on_maximum_expected_velocity_edited()
         [this, value]
         {
             document.set_maximum_expected_velocity(static_cast<Real>(value));
+            return current_selection();
+        });
+}
+
+void MainWindow::on_simulation_time_edited()
+{
+    if (refreshing || !simulation_time_edit->isModified())
+    {
+        return;
+    }
+    bool ok = false;
+    const double value = QLocale::c().toDouble(simulation_time_edit->text(), &ok);
+    if (!ok)
+    {
+        return; // empty, or not a number yet: nothing to apply
+    }
+    try_edit(
+        [this, value]
+        {
+            document.set_simulation_time(static_cast<Real>(value));
+            return current_selection();
+        });
+}
+
+void MainWindow::on_output_interval_edited()
+{
+    if (refreshing || !output_interval_edit->isModified())
+    {
+        return;
+    }
+    bool ok = false;
+    const double value = QLocale::c().toDouble(output_interval_edit->text(), &ok);
+    if (!ok)
+    {
+        return; // empty, or not a number yet: nothing to apply
+    }
+    try_edit(
+        [this, value]
+        {
+            document.set_output_interval(static_cast<Real>(value));
             return current_selection();
         });
 }

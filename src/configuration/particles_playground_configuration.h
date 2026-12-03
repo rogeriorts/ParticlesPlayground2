@@ -29,7 +29,9 @@
 //   - every particle group has a non empty, unique name, a size and a kernel factor in their
 //     ranges (checked by ParticleGroupDefinition) and the name of an existing material,
 //   - the global settings: the gravity is a vector of finite numbers, the maximum expected
-//     velocity a finite number greater than 0.
+//     velocity a finite number greater than 0,
+//   - the solver settings: the simulation time and the output interval are finite numbers
+//     greater than 0.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -158,6 +160,28 @@ class ParticlesPlaygroundConfiguration
         kernel_type = type;
     }
 
+    // --- solver settings ---------------------------------------------------------------
+    // How the simulation is run ("solver" in the file, Solver in the project tree). Each one is
+    // optional in the file (it then has its default value), and both are always written.
+
+    // How long the simulation runs, in s (simulated time).
+    static constexpr Real default_simulation_time = 1.0;
+    [[nodiscard]] Real get_simulation_time() const
+    {
+        return simulation_time;
+    }
+    // Throws std::runtime_error if `time` is not a finite number greater than 0.
+    void set_simulation_time(Real time);
+
+    // The simulated time between two outputs of the results, in s.
+    static constexpr Real default_output_interval = 0.01;
+    [[nodiscard]] Real get_output_interval() const
+    {
+        return output_interval;
+    }
+    // Throws std::runtime_error if `interval` is not a finite number greater than 0.
+    void set_output_interval(Real interval);
+
     // --- materials -------------------------------------------------------------------
     // The fluid materials or the solid materials, in the order of the file.
     [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialType type) const;
@@ -207,10 +231,10 @@ class ParticlesPlaygroundConfiguration
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
 
     // The top-level keys of the configuration file in their fixed order: project_name,
-    // global_settings, box_regions, materials, particle_groups, sources, domain. It is the order
-    // of the items of the project tree (Project, Global Settings, Regions, Materials, Particle
-    // Groups, Sources, Domain), which are built from this list, and the order in which
-    // write_file writes them. A file written by hand may have them in any order.
+    // global_settings, box_regions, materials, particle_groups, sources, domain, solver. It is the
+    // order of the items of the project tree (Project, Global Settings, Regions, Materials,
+    // Particle Groups, Sources, Domain, Solver), which are built from this list, and the order in
+    // which write_file writes them. A file written by hand may have them in any order.
     [[nodiscard]] static std::vector<std::string> top_level_keys();
 
     // Every json key of the configuration file. A test checks that each one is documented in
@@ -244,4 +268,6 @@ class ParticlesPlaygroundConfiguration
     Real3 gravity{default_gravity()};
     Real maximum_expected_velocity{default_maximum_expected_velocity};
     KernelType kernel_type{default_kernel_type};
+    Real simulation_time{default_simulation_time};
+    Real output_interval{default_output_interval};
 };

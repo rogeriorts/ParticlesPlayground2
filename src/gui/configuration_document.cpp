@@ -162,6 +162,26 @@ void ConfigurationDocument::set_kernel_type(KernelType type)
     modified = true;
 }
 
+void ConfigurationDocument::set_simulation_time(Real time)
+{
+    if (time == configuration.get_simulation_time())
+    {
+        return;
+    }
+    configuration.set_simulation_time(time);
+    modified = true;
+}
+
+void ConfigurationDocument::set_output_interval(Real interval)
+{
+    if (interval == configuration.get_output_interval())
+    {
+        return;
+    }
+    configuration.set_output_interval(interval);
+    modified = true;
+}
+
 std::size_t ConfigurationDocument::add_volumetric_source()
 {
     const auto &boxes = configuration.get_box_regions();

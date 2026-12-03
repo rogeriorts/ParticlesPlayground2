@@ -14,6 +14,7 @@ list(APPEND TESTS_LIST
   test_materials
   test_particle_groups
   test_global_settings
+  test_solver_settings
 )
 
 foreach(test IN LISTS TESTS_LIST)

@@ -66,5 +66,9 @@
         "visualization_settings": {
             "ruler_divisions": 10
         }
+    },
+    "solver": {
+        "simulation_time": 1.0,
+        "output_interval": 0.01
     }
 }

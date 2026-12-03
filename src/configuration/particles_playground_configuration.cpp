@@ -50,6 +50,9 @@ constexpr const char *key_global_settings = "global_settings";
 constexpr const char *key_gravity = "gravity";
 constexpr const char *key_maximum_expected_velocity = "maximum_expected_velocity";
 constexpr const char *key_kernel_type = "kernel_type";
+constexpr const char *key_solver = "solver";
+constexpr const char *key_simulation_time = "simulation_time";
+constexpr const char *key_output_interval = "output_interval";
 
 const char *materials_key_of(MaterialType type)
 {
@@ -1000,6 +1003,63 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
             report.keys.push_back({0, key_domain, KeyStatus::not_in_file, "optional: no domain"});
         }
 
+        if (options.contains(key_solver))
+        {
+            const json &solver_json = options.at(key_solver);
+            if (!solver_json.is_object())
+            {
+                fail(0, key_solver,
+                     R"(solver: must be written as { "simulation_time": 1.0, )"
+                     R"("output_interval": 0.01 })");
+            }
+            report.keys.push_back({0, key_solver, KeyStatus::found, ""});
+
+            // simulation_time and output_interval: optional numbers in s, greater than 0
+            const auto read_time = [&](const char *key,
+                                       void (ParticlesPlaygroundConfiguration::*set)(Real),
+                                       Real (ParticlesPlaygroundConfiguration::*get)() const)
+            {
+                const bool has_key = solver_json.contains(key);
+                if (has_key)
+                {
+                    const json &value_json = solver_json.at(key);
+                    if (!value_json.is_number())
+                    {
+                        fail(1, key, std::string("solver: \"") + key + "\" must be a number (s)");
+                    }
+                    try
+                    {
+                        (configuration.*set)(value_json.get<Real>());
+                    }
+                    catch (const std::runtime_error &e)
+                    {
+                        fail(1, key, e.what());
+                    }
+                }
+                report.keys.push_back({
+                    1,
+                    key,
+                    has_key ? KeyStatus::found : KeyStatus::not_in_file,
+                    describe_number((configuration.*get)()) + " s" + (has_key ? "" : " (default)"),
+                });
+            };
+            read_time(key_simulation_time, &ParticlesPlaygroundConfiguration::set_simulation_time,
+                      &ParticlesPlaygroundConfiguration::get_simulation_time);
+            read_time(key_output_interval, &ParticlesPlaygroundConfiguration::set_output_interval,
+                      &ParticlesPlaygroundConfiguration::get_output_interval);
+        }
+        else
+        {
+            report.keys.push_back({
+                0,
+                key_solver,
+                KeyStatus::not_in_file,
+                "default values: simulation_time " +
+                    describe_number(configuration.get_simulation_time()) + " s, output_interval " +
+                    describe_number(configuration.get_output_interval()) + " s",
+            });
+        }
+
         return configuration;
     }
     catch (const std::exception &e)
@@ -1089,6 +1149,10 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
     global_settings[key_maximum_expected_velocity] = maximum_expected_velocity;
     global_settings[key_kernel_type] = kernel_type_name(kernel_type);
     options.emplace_back(key_global_settings, std::move(global_settings));
+    ordered_json solver;
+    solver[key_simulation_time] = simulation_time;
+    solver[key_output_interval] = output_interval;
+    options.emplace_back(key_solver, std::move(solver));
 
     ordered_json j;
     for (const std::string &key : top_level_keys())
@@ -1294,6 +1358,24 @@ void ParticlesPlaygroundConfiguration::set_maximum_expected_velocity(Real veloci
             "global_settings: \"maximum_expected_velocity\" must be greater than 0 (m/s)");
     }
     maximum_expected_velocity = velocity;
+}
+
+void ParticlesPlaygroundConfiguration::set_simulation_time(Real time)
+{
+    if (!std::isfinite(time) || time <= 0)
+    {
+        throw std::runtime_error("solver: \"simulation_time\" must be greater than 0 (s)");
+    }
+    simulation_time = time;
+}
+
+void ParticlesPlaygroundConfiguration::set_output_interval(Real interval)
+{
+    if (!std::isfinite(interval) || interval <= 0)
+    {
+        throw std::runtime_error("solver: \"output_interval\" must be greater than 0 (s)");
+    }
+    output_interval = interval;
 }
 
 const std::vector<MaterialDefinition> &
@@ -1571,7 +1653,7 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::top_level_keys()
 {
     return {
         key_project_name,    key_global_settings, key_box_regions, key_materials,
-        key_particle_groups, key_sources,         key_domain,
+        key_particle_groups, key_sources,         key_domain,      key_solver,
     };
 }
 
@@ -1606,5 +1688,8 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_gravity,
         key_maximum_expected_velocity,
         key_kernel_type,
+        key_solver,
+        key_simulation_time,
+        key_output_interval,
     };
 }

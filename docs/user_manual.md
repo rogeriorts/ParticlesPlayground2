@@ -86,11 +86,13 @@ configuration file is an item of the tree:
 | In the configuration file | In the project tree |
 |---|---|
 | `project_name` | **Project** |
+| `global_settings` | **Global Settings** |
 | `box_regions` | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
 | `materials` | **Materials**. Each material is a child of Materials, shown with its name and its kind, e.g. "water (fluid)" |
 | `particle_groups` | **Particle Groups**. Each particle group is a child of Particle Groups, shown with its name |
 | `sources` | **Sources**. Each volumetric source is a child of Sources, shown with its name |
 | `domain` | **Domain** |
+| `solver` | **Solver** |
 
 What is *inside* an option appears either as children in the tree (the box
 regions under Regions, the materials under Materials, the particle groups
@@ -261,8 +263,8 @@ box says why and the Session Log shows up to which key it was read.
 
 **About saved files.** The window writes the top-level keys in one fixed
 order, the order of the project tree: `project_name`, `global_settings`,
-`box_regions`, `materials`, `particle_groups`, `sources`, `domain` (Project,
-Global Settings, Regions, Materials, Particle Groups, Sources, Domain). A file written by hand may have
+`box_regions`, `materials`, `particle_groups`, `sources`, `domain`, `solver` (Project,
+Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver). A file written by hand may have
 them in any order; it is read the same way, and saved in the fixed order. The
 box regions and the volumetric sources keep the order of their lists (the order
 of the tree). The file is indented, with each box in the form
@@ -764,7 +766,7 @@ when there is a domain).
 ```
 
 The domain can be any of the boxes. By hand, `domain` can be written anywhere in
-the file; the window writes it last (the fixed order of the top-level keys). `visualization_settings` (or the `ruler_divisions`
+the file; the window writes it after `sources`, just before `solver` (the fixed order of the top-level keys). `visualization_settings` (or the `ruler_divisions`
 inside it) can be left out:
 
 ```json
@@ -773,6 +775,51 @@ inside it) can be left out:
 
 > **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
 > That form is not read anymore; write `"domain": { "box_region": "tank" }`.
+
+### `solver`
+
+| | |
+|---|---|
+| **Type** | a group of settings: `simulation_time`, `output_interval` (both simulation settings) |
+| **Required** | no (default: every setting at its default value) |
+| **In the window** | project tree > **Solver** (the last item) > Simulation Settings |
+| **Example** | `"solver": { "simulation_time": 1.0, "output_interval": 0.01 }` |
+
+How the simulation is run.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `simulation_time` | simulation | optional, default `1.0`. How long the simulation runs, in seconds of simulated time (not of computer time). Greater than 0 |
+| `output_interval` | simulation | optional, default `0.01`. The simulated time, in seconds, between two outputs of the results: with `1.0` and `0.01`, the results are written 100 times. Greater than 0 |
+
+Solver has no visualization settings.
+
+**In the window:** click **Solver** in the project tree. In **Simulation
+Settings**:
+
+- **Simulation Time (s)** and **Output Interval (s)**: type a number and press
+  Enter or leave the field; numbers like `1e-3` are accepted.
+- **Initialize Simulation**: this button will prepare the simulation. It does
+  nothing yet.
+
+![Solver selected: simulation time, output interval and the Initialize Simulation button](images/ui_solver.png)
+
+**In the configuration file:**
+
+```json
+{
+    "project_name": "dam_break_3d",
+    "solver": {
+        "simulation_time": 1.0,
+        "output_interval": 0.01
+    }
+}
+```
+
+`solver`, or any setting inside it, can be left out: the default is used. The
+window always writes both, as the last top-level key (the fixed order of the
+top-level keys), also when they are the defaults, so the saved file shows the
+values it uses.
 
 ## 5. Common mistakes
 
@@ -827,6 +874,8 @@ the window (File > Open) show them when they read the file.
 | `gravity` misses a coordinate, or one is not a number | `global_settings > gravity: "y" is missing` (or `"z" must be a number`) | Give all three, without quotes. |
 | `maximum_expected_velocity` is 0, negative or not a number | `global_settings: "maximum_expected_velocity" must be greater than 0 (m/s)` (or `must be a number (m/s)`) | Write a number greater than 0, without quotes. |
 | `kernel_type` is not one of the kernels, e.g. `"Wendland"` or `"gaussian"` | `global_settings: "kernel_type" must be "wendland" or "quintic"` | Write `"wendland"` or `"quintic"`, in lower case. |
+| `solver` is not written between braces | `solver: must be written as { "simulation_time": 1.0, "output_interval": 0.01 }` | Follow the example of `solver` in section 4. |
+| `simulation_time` or `output_interval` is 0, negative or not a number | `solver: "simulation_time" must be greater than 0 (s)` (or `must be a number (s)`) | Write a number greater than 0, without quotes. |
 | Moving a box region (in the window) away from a custom seed point of its source | `the seed point of the volumetric source "<source>" would be outside the box "<name>": ...` | Move the seed point first, or use the center. |
 
 Tip: paste your file into any online JSON validator, or open it in VS Code,

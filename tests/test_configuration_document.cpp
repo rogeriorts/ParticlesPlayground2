@@ -234,6 +234,26 @@ TEST_CASE("the maximum expected velocity and the kernel type are edits; a bad ve
     CHECK(document.get_configuration().get_kernel_type() == KernelType::quintic);
 }
 
+TEST_CASE("the simulation time and the output interval are edits; bad values are refused")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+
+    document.set_simulation_time(document.get_configuration().get_simulation_time());
+    document.set_output_interval(document.get_configuration().get_output_interval());
+    CHECK(!document.is_modified());
+
+    CHECK_THROWS(document.set_simulation_time(0));
+    CHECK_THROWS(document.set_output_interval(-0.01));
+    CHECK(!document.is_modified());
+
+    document.set_simulation_time(3.0);
+    CHECK(document.is_modified());
+    CHECK(document.get_configuration().get_simulation_time() == Catch::Approx(3.0));
+    document.set_output_interval(0.1);
+    CHECK(document.get_configuration().get_output_interval() == Catch::Approx(0.1));
+}
+
 TEST_CASE("opening a file without its visualization settings adds them and marks a change")
 {
     ConfigurationDocument document;

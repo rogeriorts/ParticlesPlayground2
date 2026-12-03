@@ -58,7 +58,8 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.added_defaults.empty());
 
     // project_name, global_settings with its 3 keys, box_regions with 3 boxes, materials (one
-    // fluid, one solid), a particle group, sources with 2 sources, domain with its keys
+    // fluid, one solid), a particle group, sources with 2 sources, domain with its keys, solver
+    // with its 2 keys
     std::vector<std::string> keys;
     std::vector<int> depths;
     for (const ReportLine &line : report.keys)
@@ -102,9 +103,12 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "domain",
                                            "box_region",
                                            "visualization_settings",
-                                           "ruler_divisions"});
-    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 2, 3, 3, 1, 2, 3, 0,
-                                     1, 2, 2, 2, 0, 1, 2, 3, 3, 3, 2, 3, 3, 3, 0, 1, 1, 2});
+                                           "ruler_divisions",
+                                           "solver",
+                                           "simulation_time",
+                                           "output_interval"});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 2, 3, 3, 1, 2, 3, 0, 1, 2,
+                                     2, 2, 0, 1, 2, 3, 3, 3, 2, 3, 3, 3, 0, 1, 1, 2, 0, 1, 1});
 
     // the top-level keys come in the fixed order, the order of the project tree
     std::vector<std::string> top_level;
@@ -141,6 +145,8 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.keys.at(30).detail == "\"tank\"");
     CHECK(report.keys.at(31).detail == "custom point (1.2, 0.4, 0.2)");
     CHECK(report.keys.at(33).detail == "\"tank\""); // the box region of the domain
+    CHECK(find_key(report, "simulation_time")->detail == "2.5 s");
+    CHECK(find_key(report, "output_interval")->detail == "0.05 s");
 }
 
 TEST_CASE("missing visualization settings are reported as added, with their default value")
@@ -163,7 +169,7 @@ TEST_CASE("optional keys that are not in the file are reported as absent")
 {
     const ConfigurationReadReport report = report_of("only_project_name.json");
     REQUIRE(succeeded(report));
-    REQUIRE(report.keys.size() == 7);
+    REQUIRE(report.keys.size() == 8);
     CHECK(report.keys.at(1).key == "global_settings");
     CHECK(report.keys.at(1).status == KeyStatus::not_in_file);
     CHECK(report.keys.at(1).detail == "default values: gravity (0, -9.81, 0) m/s2, "
@@ -178,6 +184,10 @@ TEST_CASE("optional keys that are not in the file are reported as absent")
     CHECK(report.keys.at(5).status == KeyStatus::not_in_file);
     CHECK(report.keys.at(6).key == "domain");
     CHECK(report.keys.at(6).status == KeyStatus::not_in_file);
+    CHECK(report.keys.at(7).key == "solver");
+    CHECK(report.keys.at(7).status == KeyStatus::not_in_file);
+    CHECK(report.keys.at(7).detail ==
+          "default values: simulation_time 1 s, output_interval 0.01 s");
 }
 
 TEST_CASE("the report stops at the key that is wrong, and says why")

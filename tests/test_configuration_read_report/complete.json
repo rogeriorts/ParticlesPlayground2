@@ -66,5 +66,9 @@
                 "seed_point": { "x": 1.2, "y": 0.4, "z": 0.2 }
             }
         ]
+    },
+    "solver": {
+        "simulation_time": 2.5,
+        "output_interval": 0.05
     }
 }

@@ -197,7 +197,13 @@ through it:
   optional in the file (defaults: `default_gravity()` (0, -9.81, 0),
   `default_maximum_expected_velocity` 1 m/s, `default_kernel_type` Wendland)
   and all are always written, so a saved file shows the values it uses. A
-  top-level `gravity` (where it was before) is refused with a hint.
+  top-level `gravity` (where it was before) is refused with a hint;
+- the solver settings (`solver` in the file, Solver in the tree): the
+  simulation time (`get/set_simulation_time`, s) and the output interval
+  (`get/set_output_interval`, s) are finite and greater than 0. Each one is
+  optional (defaults `default_simulation_time` 1 s, `default_output_interval`
+  0.01 s) and both are always written. The Solver page also has an
+  **Initialize Simulation** button (`initialize_button`), not connected yet.
 
 Editing keeps references consistent: renaming a box with `replace_box_region`
 moves the domain and the volumetric sources that use it to the new name, and
@@ -209,9 +215,9 @@ methods*, so a file and an edit are checked by exactly the same code.
 
 **Writing.** `write_file` writes the top-level keys in the fixed order of
 `ParticlesPlaygroundConfiguration::top_level_keys()`: `project_name`,
-`global_settings`, `box_regions`, `materials`, `particle_groups`, `sources`, `domain`.
-The project tree builds its top-level items from the same list (Project,
-Global Settings, Regions, Materials, Particle Groups, Sources, Domain), so the file and the tree
+`global_settings`, `box_regions`, `materials`, `particle_groups`, `sources`, `domain`,
+`solver`. The project tree builds its top-level items from the same list (Project,
+Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver), so the file and the tree
 can never disagree; a test checks the saved order. `read_file` reads (and
 reports, in the session log) the keys in the same order. A new top-level option is
 added to that list, where its tree item goes. Inside the keys: inside a box
@@ -568,7 +574,7 @@ An item that only holds a list (Regions, Sources) has no settings of its own:
 selecting it shows an empty Settings Editor. Regions and Sources are expanded
 by default. The tree items are a `TreeNode` (`none`, `project`, `regions`,
 `domain`, `box`, `sources`, `source`, `materials`, `fluid_material`,
-`solid_material`, `particle_groups`, `particle_group`, `global_settings`) stored in each
+`solid_material`, `particle_groups`, `particle_group`, `global_settings`, `solver`) stored in each
 `QTreeWidgetItem`
 (`Qt::UserRole`, plus the index of the box or source); `current_selection()`
 reads it back as a `TreeSelection` (`node`, `index`). The Settings Editor is a

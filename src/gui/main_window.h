@@ -21,6 +21,7 @@ class QLineEdit;
 class QMenu;
 class QPlainTextEdit;
 class QPoint;
+class QPushButton;
 class QRadioButton;
 class QSpinBox;
 class QSplitter;
@@ -31,8 +32,8 @@ class QVTKOpenGLNativeWidget;
 
 // The items of the project tree. Each top-level key of the configuration file is one top-level
 // item (Project for project_name, Regions for box_regions, Domain for domain, Sources for
-// sources, Global Settings for global_settings); a list in the file shows its entries as children
-// (one Box item per box region, one Source item per volumetric source).
+// sources, Global Settings for global_settings, Solver for solver); a list in the file shows its
+// entries as children (one Box item per box region, one Source item per volumetric source).
 enum class TreeNode : std::uint8_t
 {
     none,
@@ -48,6 +49,7 @@ enum class TreeNode : std::uint8_t
     particle_groups,
     particle_group,
     global_settings,
+    solver,
 };
 
 // What is selected in the project tree. index is the box (TreeNode::box), the volumetric
@@ -79,9 +81,9 @@ class MainWindow : public QMainWindow
 
     // Saves the pictures of the window used in the user manual into `folder` (ui_project.png,
     // ui_box_region.png, ui_domain.png, ui_add_box_region.png, ui_add_volumetric_source.png,
-    // ui_volumetric_source.png, ui_global_settings.png, ...), selecting the tree items from
-    // the code. The window draws itself into the images: no mouse, keyboard or screen capture
-    // is used, so other windows can never end up in them. Returns false if a file cannot be
+    // ui_volumetric_source.png, ui_global_settings.png, ui_solver.png, ...), selecting the tree
+    // items from the code. The window draws itself into the images: no mouse, keyboard or screen
+    // capture is used, so other windows can never end up in them. Returns false if a file cannot be
     // written.
     bool save_manual_screenshots(const QString &folder);
 
@@ -106,6 +108,7 @@ class MainWindow : public QMainWindow
     QWidget *build_project_page();
     QWidget *build_domain_page();
     QWidget *build_global_settings_page();
+    QWidget *build_solver_page();
     QWidget *build_box_page();
     QWidget *build_source_page();
     QWidget *build_material_page();
@@ -164,6 +167,8 @@ class MainWindow : public QMainWindow
     void on_gravity_component_edited(int axis);
     void on_maximum_expected_velocity_edited();
     void on_kernel_type_chosen(int combo_index);
+    void on_simulation_time_edited();
+    void on_output_interval_edited();
     void on_add_box();
     void on_duplicate_box();
     // Deletes the selected box region or volumetric source
@@ -224,6 +229,7 @@ class MainWindow : public QMainWindow
     QTreeWidgetItem *materials_item{nullptr};
     QTreeWidgetItem *groups_item{nullptr};
     QTreeWidgetItem *global_settings_item{nullptr};
+    QTreeWidgetItem *solver_item{nullptr};
 
     // actions that depend on the selection
     QAction *add_box_action{nullptr};
@@ -246,6 +252,7 @@ class MainWindow : public QMainWindow
     QWidget *material_page{nullptr};
     QWidget *group_page{nullptr};
     QWidget *global_settings_page{nullptr};
+    QWidget *solver_page{nullptr};
 
     QLineEdit *project_name_edit{nullptr};
     QComboBox *domain_combo{nullptr};
@@ -253,6 +260,9 @@ class MainWindow : public QMainWindow
     std::array<MixedValueSpinBox *, 3> gravity_fields{}; // x, y, z (never "(several)")
     QLineEdit *maximum_expected_velocity_edit{nullptr};
     QComboBox *kernel_type_combo{nullptr};
+    QLineEdit *simulation_time_edit{nullptr};
+    QLineEdit *output_interval_edit{nullptr};
+    QPushButton *initialize_button{nullptr}; // does nothing yet
 
     QLineEdit *box_name_edit{nullptr};
     QRadioButton *center_mode_button{nullptr};
