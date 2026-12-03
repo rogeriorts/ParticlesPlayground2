@@ -93,6 +93,7 @@ configuration file is an item of the tree:
 | `sources` | **Sources**. Each volumetric source is a child of Sources, shown with its name |
 | `domain` | **Domain** |
 | `solver` | **Solver** |
+| `particles` | **Particles** |
 
 What is *inside* an option appears either as children in the tree (the box
 regions under Regions, the materials under Materials, the particle groups
@@ -126,7 +127,7 @@ has a default value. An item without visualization settings shows "This item
 has no visualization settings." in that group.
 
 **Options that must have visualization settings.** Some options always have
-visualization settings. Currently this is only `domain`. When a configuration
+visualization settings: `domain` and `particles`. When a configuration
 file has one of these options but leaves out some of its visualization settings
 (or the whole `visualization_settings`), the program **adds them with their
 default values** while reading the file, so the option is always complete:
@@ -263,8 +264,8 @@ box says why and the Session Log shows up to which key it was read.
 
 **About saved files.** The window writes the top-level keys in one fixed
 order, the order of the project tree: `project_name`, `global_settings`,
-`box_regions`, `materials`, `particle_groups`, `sources`, `domain`, `solver` (Project,
-Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver). A file written by hand may have
+`box_regions`, `materials`, `particle_groups`, `sources`, `domain`, `solver`, `particles` (Project,
+Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver, Particles). A file written by hand may have
 them in any order; it is read the same way, and saved in the fixed order. The
 box regions and the volumetric sources keep the order of their lists (the order
 of the tree). The file is indented, with each box in the form
@@ -782,7 +783,7 @@ inside it) can be left out:
 |---|---|
 | **Type** | a group of settings: `simulation_time`, `output_interval` (both simulation settings) |
 | **Required** | no (default: every setting at its default value) |
-| **In the window** | project tree > **Solver** (the last item) > Simulation Settings |
+| **In the window** | project tree > **Solver** (after Domain) > Simulation Settings |
 | **Example** | `"solver": { "simulation_time": 1.0, "output_interval": 0.01 }` |
 
 How the simulation is run.
@@ -799,8 +800,8 @@ Settings**:
 
 - **Simulation Time (s)** and **Output Interval (s)**: type a number and press
   Enter or leave the field; numbers like `1e-3` are accepted.
-- **Initialize Simulation**: this button will prepare the simulation. It does
-  nothing yet.
+- **Initialize Simulation**: prepares the simulation (see "Initializing the
+  simulation" below).
 
 ![Solver selected: simulation time, output interval and the Initialize Simulation button](images/ui_solver.png)
 
@@ -817,9 +818,95 @@ Settings**:
 ```
 
 `solver`, or any setting inside it, can be left out: the default is used. The
-window always writes both, as the last top-level key (the fixed order of the
-top-level keys), also when they are the defaults, so the saved file shows the
-values it uses.
+window always writes both, after `domain` (the fixed order of the top-level
+keys), also when they are the defaults, so the saved file shows the values it
+uses.
+
+**Initializing the simulation.** Press **Initialize Simulation** on the Solver
+page. The window then:
+
+1. **creates the particles** of every volumetric source, in the order of the
+   sources: each source is filled with a regular lattice of particles whose
+   spacing is the `size` of its particle group, from its seed point out to the
+   faces of its box region. The lattice goes through the seed point moved to a
+   multiple of the spacing (so sources of the same particle size line up), and
+   a particle is kept when its center is at least a tenth of the spacing
+   inside every face. Particles of different sources are not compared, so two
+   sources whose boxes overlap make overlapping particles;
+2. **writes them to disk as the output of time zero**, in the `outputs` folder
+   of the project folder: a folder named after the project, next to the
+   configuration file. Two HDF5 files are written there:
+   `output0.h5` (the particles) and `timeset.h5` (the time of each output: here
+   only output 0, at time 0 s). For example, for
+   `C:\cases\03_dam_break_3d.json` with `"project_name": "dam_break_3d"`:
+   `C:\cases\dam_break_3d\outputs\output0.h5` and
+   `C:\cases\dam_break_3d\outputs\timeset.h5`. Older files of the same name
+   are replaced;
+3. **reads those files back** and shows the particles of output 0 in the 3D
+   view, as blue spheres of their size. What you see is what the files hold.
+
+It uses the configuration as it is in the window, saved or not, but the file
+must have a name: save a new configuration first. The status bar and the
+Session Log say how many particles were created, where they were written and
+how many were read back. The particles stay in the view while you edit (they
+are not remade: press the button again for that), and are removed when you
+open another file or start a new one.
+
+**The output files.** They have the layout of the outputs of the original
+ParticlesPlayground, so HDF5 tools (for example HDFView) can open them:
+
+| File | Content |
+|---|---|
+| `outputs\output<n>.h5` | output number *n*: a group `PARTICLE_DATA` with one entry per particle, in the same order, in `PARTICLE_POSITIONS` (`x`, `y`, `z`, in m), `PARTICLE_SIZES` (m) and `PARTICLE_GROUP_IDS` (the position of the particle group in `particle_groups`, from 0) |
+| `outputs\timeset.h5` | the dataset `timeset`: entry *n* is the simulated time, in s, of `output<n>.h5` |
+
+The initialization writes output 0 and a timeset of one entry, `0`. Later the
+simulation will add an output every `output_interval` seconds, each with its
+time in the timeset. If the folder has outputs of an earlier run with higher
+numbers, they are not deleted: the timeset lists the outputs of the last run.
+
+### `particles`
+
+| | |
+|---|---|
+| **Type** | a group of settings: `visualization_settings` > `opacity` (visualization) |
+| **Required** | no (default: every setting at its default value) |
+| **In the window** | project tree > **Particles** (the last item) > Visualization Settings |
+| **Example** | `"particles": { "visualization_settings": { "opacity": 1.0 } }` |
+
+How the particles made by **Initialize Simulation** are drawn in the 3D view.
+It changes nothing in the simulation.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `visualization_settings` > `opacity` | visualization | optional, default `1.0`. A number from `0` (invisible) to `1` (opaque): lower it to see through the particles |
+
+Particles has no simulation settings.
+
+**In the window:** click **Particles** in the project tree. In
+**Visualization Settings**, set **Opacity** (type it, or use the arrows: steps
+of 0.1). The particles in the 3D view change at once.
+
+![Particles selected, after Initialize Simulation: the particles of the water column](images/ui_particles.png)
+
+**In the configuration file:**
+
+```json
+{
+    "project_name": "dam_break_3d",
+    "particles": {
+        "visualization_settings": {
+            "opacity": 1.0
+        }
+    }
+}
+```
+
+`particles` can be left out: the default is used. When it is in the file
+without its `visualization_settings` (or without `opacity`), the missing
+setting is added with its default value (see "Options that must have
+visualization settings" in section 3). The window always writes it, as the
+last top-level key.
 
 ## 5. Common mistakes
 
@@ -876,6 +963,10 @@ the window (File > Open) show them when they read the file.
 | `kernel_type` is not one of the kernels, e.g. `"Wendland"` or `"gaussian"` | `global_settings: "kernel_type" must be "wendland" or "quintic"` | Write `"wendland"` or `"quintic"`, in lower case. |
 | `solver` is not written between braces | `solver: must be written as { "simulation_time": 1.0, "output_interval": 0.01 }` | Follow the example of `solver` in section 4. |
 | `simulation_time` or `output_interval` is 0, negative or not a number | `solver: "simulation_time" must be greater than 0 (s)` (or `must be a number (s)`) | Write a number greater than 0, without quotes. |
+| `particles` is not written between braces | `particles: must be written as { "visualization_settings": { "opacity": 1.0 } }` | Follow the example of `particles` in section 4. |
+| `opacity` written directly in `particles` | `particles: "opacity" only changes the 3D view, so it goes inside "visualization_settings": ...` | Move it into `"visualization_settings"`. |
+| `opacity` is below 0, above 1 or not a number | `particles: "opacity" must be a number from 0 (invisible) to 1 (opaque)` | Write a number from 0 to 1, without quotes. |
+| **Initialize Simulation** on a configuration that was never saved | `Initialize Simulation: save the configuration file first. The outputs are written next to it.` | Save the configuration (File > Save As), then press the button again. |
 | Moving a box region (in the window) away from a custom seed point of its source | `the seed point of the volumetric source "<source>" would be outside the box "<name>": ...` | Move the seed point first, or use the center. |
 
 Tip: paste your file into any online JSON validator, or open it in VS Code,

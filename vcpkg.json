@@ -7,6 +7,13 @@
     "nlohmann-json",
     "catch2",
     {
+      "name": "hdf5",
+      "default-features": false,
+      "features": [
+        "cpp"
+      ]
+    },
+    {
       "name": "vtk",
       "default-features": false,
       "features": [

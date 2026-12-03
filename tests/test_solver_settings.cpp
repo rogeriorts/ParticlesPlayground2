@@ -77,7 +77,7 @@ TEST_CASE("each solver setting left out has its default value")
     }
 }
 
-TEST_CASE("the solver settings are always written, as the last top-level key")
+TEST_CASE("the solver settings are always written, right after the domain")
 {
     const auto configuration = read_changed("written", [](json &c) { c.erase("solver"); });
     const fs::path path = fs::temp_directory_path() / "ppg2_solver_settings_written_back.json";
@@ -86,7 +86,7 @@ TEST_CASE("the solver settings are always written, as the last top-level key")
     std::ifstream in(path);
     const nlohmann::ordered_json written = nlohmann::ordered_json::parse(in);
     REQUIRE(written.contains("solver"));
-    CHECK(std::prev(written.end()).key() == "solver");
+    CHECK(std::prev(written.end(), 2).key() == "solver"); // then particles
     const auto &settings = written.at("solver");
     CHECK(settings.at("simulation_time").get<double>() == Approx(1.0));
     CHECK(settings.at("output_interval").get<double>() == Approx(0.01));

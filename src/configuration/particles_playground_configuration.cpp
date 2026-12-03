@@ -53,10 +53,17 @@ constexpr const char *key_kernel_type = "kernel_type";
 constexpr const char *key_solver = "solver";
 constexpr const char *key_simulation_time = "simulation_time";
 constexpr const char *key_output_interval = "output_interval";
+constexpr const char *key_particles = "particles";
+constexpr const char *key_opacity = "opacity";
 
 const char *materials_key_of(MaterialType type)
 {
     return type == MaterialType::fluid ? key_fluid_materials : key_solid_materials;
+}
+
+std::string_view opacity_rule()
+{
+    return "particles: \"opacity\" must be a number from 0 (invisible) to 1 (opaque)";
 }
 
 std::string ruler_divisions_rule()
@@ -101,6 +108,11 @@ const std::vector<VisualizationDefault> &visualization_defaults()
             key_domain,
             key_ruler_divisions,
             json(ParticlesPlaygroundConfiguration::default_ruler_divisions),
+        },
+        {
+            key_particles,
+            key_opacity,
+            json(ParticlesPlaygroundConfiguration::default_particles_opacity),
         },
     };
     return defaults;
@@ -1060,6 +1072,77 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
             });
         }
 
+        if (options.contains(key_particles))
+        {
+            const json &particles_json = options.at(key_particles);
+            if (!particles_json.is_object())
+            {
+                fail(0, key_particles,
+                     R"(particles: must be written as { "visualization_settings": )"
+                     R"({ "opacity": 1.0 } })");
+            }
+            report.keys.push_back({0, key_particles, KeyStatus::found, ""});
+
+            // Its only settings change the 3D view: they are in "visualization_settings"
+            if (particles_json.contains(key_opacity))
+            {
+                fail(1, key_opacity,
+                     "particles: \"opacity\" only changes the 3D view, so it goes inside "
+                     "\"visualization_settings\": { \"visualization_settings\": { "
+                     "\"opacity\": 1.0 } }");
+            }
+            json visualization;
+            try
+            {
+                visualization = read_visualization_settings(particles_json, key_particles);
+            }
+            catch (const std::runtime_error &e)
+            {
+                fail(1, key_visualization_settings, e.what());
+            }
+            const bool settings_added =
+                std::find(options_without_settings.begin(), options_without_settings.end(),
+                          key_particles) != options_without_settings.end();
+            report.keys.push_back({
+                1,
+                key_visualization_settings,
+                settings_added ? KeyStatus::added : KeyStatus::found,
+                settings_added ? "was missing: added with default values" : "",
+            });
+
+            const json &opacity_json = visualization.at(key_opacity);
+            if (!opacity_json.is_number())
+            {
+                fail(2, key_opacity, std::string(opacity_rule()));
+            }
+            try
+            {
+                configuration.set_particles_opacity(opacity_json.get<Real>());
+            }
+            catch (const std::runtime_error &e)
+            {
+                fail(2, key_opacity, e.what());
+            }
+            const bool opacity_added = was_added(key_particles, key_opacity);
+            report.keys.push_back({
+                2,
+                key_opacity,
+                opacity_added ? KeyStatus::added : KeyStatus::found,
+                describe_number(configuration.get_particles_opacity()) +
+                    (opacity_added ? " (default)" : ""),
+            });
+        }
+        else
+        {
+            report.keys.push_back({
+                0,
+                key_particles,
+                KeyStatus::not_in_file,
+                "default values: visualization_settings > opacity " +
+                    describe_number(configuration.get_particles_opacity()),
+            });
+        }
+
         return configuration;
     }
     catch (const std::exception &e)
@@ -1153,6 +1236,11 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
     solver[key_simulation_time] = simulation_time;
     solver[key_output_interval] = output_interval;
     options.emplace_back(key_solver, std::move(solver));
+    ordered_json particles;
+    ordered_json particles_visualization;
+    particles_visualization[key_opacity] = particles_opacity;
+    particles[key_visualization_settings] = std::move(particles_visualization);
+    options.emplace_back(key_particles, std::move(particles));
 
     ordered_json j;
     for (const std::string &key : top_level_keys())
@@ -1321,6 +1409,15 @@ void ParticlesPlaygroundConfiguration::set_domain_name(std::string name)
         throw std::runtime_error("domain: there is no box named \"" + name + "\" in box_regions");
     }
     domain_name = std::move(name);
+}
+
+void ParticlesPlaygroundConfiguration::set_particles_opacity(Real opacity)
+{
+    if (!std::isfinite(opacity) || opacity < 0 || opacity > 1)
+    {
+        throw std::runtime_error(std::string(opacity_rule()));
+    }
+    particles_opacity = opacity;
 }
 
 void ParticlesPlaygroundConfiguration::set_domain_ruler_divisions(int divisions)
@@ -1652,8 +1749,8 @@ Real3 ParticlesPlaygroundConfiguration::get_seed_point(std::size_t index) const
 std::vector<std::string> ParticlesPlaygroundConfiguration::top_level_keys()
 {
     return {
-        key_project_name,    key_global_settings, key_box_regions, key_materials,
-        key_particle_groups, key_sources,         key_domain,      key_solver,
+        key_project_name, key_global_settings, key_box_regions, key_materials, key_particle_groups,
+        key_sources,      key_domain,          key_solver,      key_particles,
     };
 }
 
@@ -1691,5 +1788,7 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_solver,
         key_simulation_time,
         key_output_interval,
+        key_particles,
+        key_opacity,
     };
 }

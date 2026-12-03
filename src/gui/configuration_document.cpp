@@ -182,6 +182,16 @@ void ConfigurationDocument::set_output_interval(Real interval)
     modified = true;
 }
 
+void ConfigurationDocument::set_particles_opacity(Real opacity)
+{
+    if (opacity == configuration.get_particles_opacity())
+    {
+        return;
+    }
+    configuration.set_particles_opacity(opacity);
+    modified = true;
+}
+
 std::size_t ConfigurationDocument::add_volumetric_source()
 {
     const auto &boxes = configuration.get_box_regions();

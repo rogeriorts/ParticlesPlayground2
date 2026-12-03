@@ -10,8 +10,12 @@
 #include <QStandardPaths>
 #include <QTextCursor>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QDoubleValidator>
 #include <gui/mixed_value_spin_box.h>
+#include <solver/io_manager.h>
+#include <solver/quantities_manager.h>
+#include <solver/particles_playground_solver.h>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
@@ -217,6 +221,13 @@ QWidget *make_page(QWidget *parent, QLayout *simulation, QLayout *visualization)
     layout->setContentsMargins(0, 0, 0, 0);
 
     auto *simulation_group = new QGroupBox(QObject::tr("Simulation Settings"), page);
+    if (simulation == nullptr)
+    {
+        simulation = new QVBoxLayout();
+        auto *none = new QLabel(QObject::tr("This item has no simulation settings."));
+        none->setEnabled(false); // drawn grayed out: a note, not a setting
+        simulation->addWidget(none);
+    }
     simulation_group->setLayout(simulation);
     layout->addWidget(simulation_group);
 
@@ -420,6 +431,8 @@ QWidget *MainWindow::build_project_tree()
     global_settings_item->setToolTip(0, tr("global_settings"));
     solver_item = make_tree_item(nullptr, tr("Solver"), TreeNode::solver);
     solver_item->setToolTip(0, tr("solver"));
+    particles_item = make_tree_item(nullptr, tr("Particles"), TreeNode::particles);
+    particles_item->setToolTip(0, tr("particles: how the particles are drawn in the 3D view"));
     const std::map<std::string, QTreeWidgetItem *> item_of_key{
         {"project_name", project_item},
         {"box_regions", regions_item},
@@ -429,6 +442,7 @@ QWidget *MainWindow::build_project_tree()
         {"sources", sources_item},
         {"global_settings", global_settings_item},
         {"solver", solver_item},
+        {"particles", particles_item},
     };
     for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
     {
@@ -473,6 +487,7 @@ QWidget *MainWindow::build_settings_editor()
     group_page = build_group_page();
     global_settings_page = build_global_settings_page();
     solver_page = build_solver_page();
+    particles_page = build_particles_page();
     for (QWidget *page : {
              empty_page,
              project_page,
@@ -483,6 +498,7 @@ QWidget *MainWindow::build_settings_editor()
              group_page,
              global_settings_page,
              solver_page,
+             particles_page,
          })
     {
         settings_pages->addWidget(page);
@@ -586,19 +602,39 @@ QWidget *MainWindow::build_solver_page()
         make_number_field(tr("solver > output_interval in the configuration file"));
     form->addRow(tr("Output Interval (s)"), output_interval_edit);
 
-    // Not connected yet: the initialization of the simulation is still to be written
     initialize_button = new QPushButton(tr("Initialize Simulation"));
-    initialize_button->setToolTip(tr("Prepares the simulation (not available yet)"));
+    initialize_button->setToolTip(
+        tr("Creates the particles of the volumetric sources, writes them to "
+           "<project_name>/outputs/output0.h5 next to the configuration file, and shows them "
+           "read back from that file"));
     auto *button_row = new QHBoxLayout();
     button_row->addWidget(initialize_button);
     button_row->addStretch();
     form->addRow(button_row);
 
+    connect(initialize_button, &QPushButton::clicked, this, &MainWindow::on_initialize_simulation);
     connect(simulation_time_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_simulation_time_edited);
     connect(output_interval_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_output_interval_edited);
     return make_page(this, form, nullptr);
+}
+
+QWidget *MainWindow::build_particles_page()
+{
+    auto *visualization = new QFormLayout();
+    particles_opacity_spin = new QDoubleSpinBox();
+    particles_opacity_spin->setRange(0.0, 1.0);
+    particles_opacity_spin->setSingleStep(0.1);
+    particles_opacity_spin->setDecimals(2);
+    particles_opacity_spin->setKeyboardTracking(false); // apply on Enter, leaving, or an arrow
+    particles_opacity_spin->setToolTip(
+        tr("particles > visualization_settings > opacity in the configuration file (0 "
+           "invisible, 1 opaque)"));
+    visualization->addRow(tr("Opacity"), particles_opacity_spin);
+    connect(particles_opacity_spin, &QDoubleSpinBox::valueChanged, this,
+            &MainWindow::on_particles_opacity_edited);
+    return make_page(this, nullptr, visualization);
 }
 
 QWidget *MainWindow::build_box_page()
@@ -786,6 +822,7 @@ void MainWindow::new_file()
         return;
     }
     document.new_document();
+    post_processor->clear_particles();
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
@@ -813,6 +850,7 @@ bool MainWindow::open_file(const QString &path)
         return false;
     }
     session_log.file_opened(report);
+    post_processor->clear_particles();
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
     sources_item->setExpanded(true);
@@ -1101,6 +1139,11 @@ void MainWindow::refresh_settings_editor()
         show_numbers(simulation_time_edit, {configuration.get_simulation_time()});
         show_numbers(output_interval_edit, {configuration.get_output_interval()});
         settings_pages->setCurrentWidget(solver_page);
+        break;
+    case TreeNode::particles:
+        settings_title->setText(tr("Particles"));
+        particles_opacity_spin->setValue(configuration.get_particles_opacity());
+        settings_pages->setCurrentWidget(particles_page);
         break;
     case TreeNode::box:
         settings_title->setText((items.size() > 1 ? tr("Box regions") : tr("Box region")) + count);
@@ -1467,6 +1510,8 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
         return global_settings_item;
     case TreeNode::solver:
         return solver_item;
+    case TreeNode::particles:
+        return particles_item;
     case TreeNode::box:
         return regions_item->child(static_cast<int>(selection.index));
     case TreeNode::sources:
@@ -1666,6 +1711,13 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
                          directory.filePath(QStringLiteral("ui_multiple_selection.png"))) &&
                 saved;
     }
+    // Last, as the particles then stay in the view: Initialize Simulation, as if the button
+    // was pressed (it writes the particles file next to the configuration file, a copy in tmp\)
+    if (document.has_file())
+    {
+        initialize_simulation();
+        saved = save({TreeNode::particles}, QStringLiteral("ui_particles.png"), false) && saved;
+    }
     return saved;
 }
 
@@ -1763,6 +1815,91 @@ void MainWindow::on_maximum_expected_velocity_edited()
             document.set_maximum_expected_velocity(static_cast<Real>(value));
             return current_selection();
         });
+}
+
+void MainWindow::on_particles_opacity_edited(double opacity)
+{
+    if (refreshing)
+    {
+        return;
+    }
+    try_edit(
+        [this, opacity]
+        {
+            document.set_particles_opacity(static_cast<Real>(opacity));
+            return current_selection();
+        });
+}
+
+void MainWindow::on_initialize_simulation()
+{
+    initialize_simulation();
+}
+
+bool MainWindow::initialize_simulation()
+{
+    if (!document.has_file())
+    {
+        show_error(tr("Initialize Simulation: save the configuration file first. The outputs "
+                      "are written next to it."));
+        return false;
+    }
+    const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
+    const std::filesystem::path project_folder =
+        document.get_file_path().parent_path() /
+        std::filesystem::u8path(configuration.get_project_name());
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    try
+    {
+        // 1. the solver makes the particles from the configuration as it is in the window, puts
+        // them in its quantities manager and writes them as the output of time zero
+        ParticlesPlaygroundSolver solver;
+        solver.set_configuration(configuration);
+        solver.set_project_folder(project_folder);
+        solver.initialize();
+        const std::size_t created = solver.get_number_of_particles();
+        const PlaygroundIOManager &written = solver.get_io_manager();
+
+        // 2. read back from the files: the view shows what they hold
+        PlaygroundIOManager reader;
+        reader.set_project_folder(project_folder, IOMode::read);
+        const std::vector<Real> times = reader.read_timeset();
+        QuantitiesManager read_back;
+        reader.read_output(0, read_back);
+        const std::size_t read = read_back.get_scope_size(QuantityScope::particle_data);
+        post_processor->set_particles(read_back);
+        view->renderWindow()->Render();
+        QApplication::restoreOverrideCursor();
+
+        session_log.event(
+            "Initialize Simulation: " + std::to_string(created) + " particles created from " +
+            std::to_string(configuration.get_volumetric_sources().size()) +
+            " volumetric sources; written to " + written.get_output_path(0).string() + " and " +
+            written.get_timeset_path().string() + "; read back: " + std::to_string(read) +
+            " particles, timeset of " + std::to_string(times.size()) + " output(s)" +
+            (times.empty() ? std::string()
+                           : ", output 0 at t = " + std::to_string(times[0]) + " s"));
+        if (read != created || times.size() != 1 || times[0] != 0.0)
+        {
+            show_error(tr("Initialize Simulation: the files read back differ from what was "
+                          "written (%1 particles written, %2 read). The Session Log has the "
+                          "details.")
+                           .arg(created)
+                           .arg(read));
+            return false;
+        }
+        show_status(tr("Initialized: %1 particles, written to %2 (time 0) and read back.")
+                        .arg(created)
+                        .arg(QString::fromStdString(written.get_output_path(0).string())));
+        return true;
+    }
+    catch (const std::exception &error)
+    {
+        QApplication::restoreOverrideCursor();
+        show_error(tr("Initialize Simulation: %1").arg(to_qstring(error.what())));
+        return false;
+    }
 }
 
 void MainWindow::on_simulation_time_edited()

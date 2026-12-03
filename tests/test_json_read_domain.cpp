@@ -292,7 +292,7 @@ TEST_CASE("visualization settings of the domain are inside visualization_setting
 TEST_CASE("the options that must have visualization settings are listed")
 {
     CHECK(ParticlesPlaygroundConfiguration::options_with_visualization_settings() ==
-          std::vector<std::string>{"domain"});
+          std::vector<std::string>{"domain", "particles"});
 }
 
 TEST_CASE("reading completes missing visualization settings with their default values")

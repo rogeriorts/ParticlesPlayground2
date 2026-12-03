@@ -124,8 +124,10 @@ Dependencies are declared in `vcpkg.json` and found in `CMakeLists.txt` with
 3. Link it with `target_link_libraries` where it is used.
 4. Re-run `cmake --preset release`.
 
-Current dependencies: `nlohmann-json` (json), `catch2` (tests), `vtk` with its
-`qt` feature (3D) and `qtbase` (user interface).
+Current dependencies: `nlohmann-json` (json), `catch2` (tests), `hdf5` with its
+`cpp` feature (the output files; linked as `${PPG_HDF5_CPP}`), `vtk` with its
+`qt` feature (3D) and `qtbase` (user interface). The solver also links the CUDA
+runtime (`CUDA::cudart_static`) for the GPU memory of the memory manager.
 
 ## 4. How the solver works
 
@@ -133,7 +135,8 @@ The central class is `ParticlesPlaygroundSolver`
 (`src/solver/particles_playground_solver.h`). It is the heart of the software:
 every feature will be reached through it.
 
-At this stage it has one job: **read the configuration file**. It currently holds:
+At this stage it has two jobs: **read the configuration file** and **initialize**
+the simulation (create the particles of the volumetric sources). It holds:
 
 | Private attribute | Getter | From json |
 |---|---|---|
@@ -146,8 +149,118 @@ The ruler divisions of the domain (`"domain"` > `"visualization_settings"` >
 `ParticlesPlaygroundConfiguration` and the post processor reads them from there.
 
 All attributes are private. Outside code reads them through `const` getters
-and changes them only through `read_configuration_file(path)` or
-`set_configuration(configuration)`.
+and changes them only through `read_configuration_file(path)`,
+`set_configuration(configuration)`, `set_project_folder(folder)`,
+`initialize()` and `write_output(time)`. It also keeps a copy of the whole
+configuration (`configuration`), its data (`quantities`, a `QuantitiesManager`,
+`get_quantities()`), the writer of its results (`io_manager`, a
+`PlaygroundIOManager`, `get_io_manager()`), the time of every output written
+(`timeset`, `get_timeset()`) and whether it is initialized
+(`is_initialized()`); `set_configuration` empties the quantities and the
+timeset (the files stay). The solver is not copyable: it owns CPU and GPU
+memory.
+
+### The data managers (`src/solver/`)
+
+The data of a simulation lives in three classes, based on the original
+ParticlesPlayground's `MemoryManager`, `QuantitiesManager` and
+`PlaygroundIOManager`:
+
+| Class | Knows | Does |
+|---|---|---|
+| `MemoryManager` (`memory_manager.h`) | numbered **records**, each in a numbered **scope**, nothing of their meaning | owns each record's CPU copy (`std::vector<std::byte>`) and GPU copy (`cudaMalloc`, freed by `GpuMemory`), moves them (`copy_to_gpu`, `copy_to_cpu`), and keeps the **data bag** (`get_data_addresses(run_mode)`): the address of every record, by record number, on the CPU or as a device array on the GPU |
+| `QuantitiesManager` (`quantities_manager.h`) | the **quantities** of `quantity_table` (`quantities.h`): name, scope, type, saved on disk | enables a quantity (`enable_quantity<T>`, zeros) or copies a helper array into it (`enable_quantity_and_copy_from_source<T>`), checks `T` and the size, hands typed arrays (`get_quantity<T>`) and the data bag (`get_data_bag`) |
+| `PlaygroundIOManager` (`io_manager.h`) | the files of a project folder | writes and reads `outputs/output<index>.h5` from/into a `QuantitiesManager`, and `outputs/timeset.h5` |
+
+`RunMode` (`cpu`, `gpu`) says on which side data is. A record's scope gives its
+length: every record of a scope has `get_scope_size(scope)` entries (e.g. one
+per particle for `PARTICLE_DATA`), so the scope size is set before the
+quantities are enabled.
+
+**Quantities.** `Quantity` and `QuantityScope` are enums; `quantity_table` has
+one row per quantity, in the order of the enum (a `static_assert` checks it),
+with the names of the original (they are also the group and dataset names of
+the files): `PARTICLE_POSITIONS` (`Real3`, m), `PARTICLE_SIZES` (`Real`, m) and
+`PARTICLE_GROUP_IDS` (`int16`, as the original's `short`), all in
+`PARTICLE_DATA` and saved on disk. `index_of(quantity)` is both its record
+number and its index in the data bag. To add a quantity: add it to `Quantity`,
+give it its row, and enable it where it is made; writing and reading the files
+need no change.
+
+**For CUDA kernels.** As in the original (`launch_same_phase_pressure_filter`),
+a kernel gets `quantities.get_data_bag(RunMode::gpu)` (one device pointer) and
+finds a quantity at `data_bag[index_of(quantity)]`, or gets one array with
+`get_quantity<T>(quantity, RunMode::gpu)`. Data made on the CPU goes to the GPU
+with `copy_quantity_to_gpu`; the GPU data bag is re-sent to the device the next
+time it is asked for after a GPU copy was created or freed.
+
+**Differences from the original, on purpose:** a record always owns its memory
+(the original could point a record at a caller's array, which could be freed
+first); `get_data<T>` checks `T` against the registered type; memory is freed by
+RAII; CUDA errors throw with CUDA's message; the quantities are one table
+instead of an enum, a name list, a lookup map and a "saved" array; HDF5 is only
+in the IO manager (the quantities manager has no HDF5 types, so kernel code
+does not need HDF5). Not ported yet: resizing a scope with its data, the memory
+pool of temporary arrays (`request_memory_pool_array`).
+
+**The files.** `PlaygroundIOManager::set_project_folder(folder, IOMode)` (write:
+creates `folder/outputs`; read: it must exist). `write_output(quantities,
+index)` writes `output<index>.h5`: per scope a group (`PARTICLE_DATA`), per
+enabled quantity saved on disk a dataset of its type (`Real3` as the compound
+`x`, `y`, `z` of the original's `get_real3_hdf5_type`; `int16` as
+`NATIVE_INT16`), from the CPU copy (a quantity only on the GPU is refused: copy
+it first). `read_output(index, quantities)` resets the manager, takes each
+scope's size from its datasets (all must have the same length;
+`PARTICLE_DATA/PARTICLE_POSITIONS` is mandatory, as in the original's
+`load_from_file`), and enables and reads every quantity found, on the CPU.
+`write_timeset(times)` / `read_timeset()` handle `timeset.h5`: the dataset
+`timeset`, entry *i* = the time of `output<i>.h5`, in s, rewritten whole at
+each output as in the original. File names go to HDF5 in UTF-8; every HDF5
+error becomes a `std::runtime_error` naming the file and the reason.
+
+### Initialization: the particles of the volumetric sources
+
+`initialize()` follows the original's `initialize`:
+
+1. **Helper arrays.** The particles of every volumetric source, in the order of
+   the sources, are made on a `ParticleInitializationHelper`
+   (`particle_initialization_helper.h`: one `std::vector` per quantity) by
+   `fill_volumetric_source(box, seed, spacing, group id, helper)`
+   (`volumetric_source_filling.h`): a lattice of spacing = the `size` of the
+   source's particle group, through the seed point moved to the global grid of
+   the spacing (`floor(seed / spacing) * spacing`, as the original), keeping the
+   points at least `filling_face_margin` (0.1) × spacing inside every face. The
+   original fills from the seed outwards and checks every new particle against
+   its neighbors (slow); here nothing is checked, as asked: a box is convex, so
+   the lattice points inside it are counted per axis and generated directly
+   (`O(number of particles)`), which gives the same lattice as filling
+   outwards. Overlapping sources make overlapping particles.
+2. **Register and copy.** `PARTICLE_DATA` gets the number of particles, then
+   each helper array is copied into its quantity, on the CPU
+   (`enable_quantity_and_copy_from_source`).
+3. **Output of time zero.** The timeset is emptied and `write_output(0.0)`
+   writes `output0.h5` and `timeset.h5` = `{ 0 }`.
+
+`write_output(time)` is the one routine for every output: it appends `time` to
+the timeset, writes `output<index>.h5` (index = its position in the timeset)
+and the whole `timeset.h5`, and returns the index. It needs a project folder
+(`set_project_folder`, else `std::logic_error`). Files of an earlier run with a
+higher index are not deleted; `timeset.h5` says which outputs belong to the
+run.
+
+**In the window** (`MainWindow::initialize_simulation`, the **Initialize
+Simulation** button of the Solver page): a fresh `ParticlesPlaygroundSolver`
+gets the configuration of the document and the project folder
+`<folder of the configuration file>/<project_name>`, and is initialized. Then a
+second `PlaygroundIOManager` opens that folder to read: `read_timeset()` and
+`read_output(0, ...)` into a new `QuantitiesManager`, which is what the post
+processor draws (`set_particles(quantities)`), so the view always shows what
+the files hold. Needs a saved file name (refused with a status message
+otherwise); logs the counts, the paths and the timeset; the particles stay in
+the view until the next initialization, a new or an opened file. Tests:
+`tests/test_memory_manager.cpp` (CPU, and GPU when there is a CUDA device),
+`tests/test_quantities_and_outputs.cpp` (quantities, files, timeset,
+initialization), `tests/test_volumetric_source_filling.cpp`.
 
 ### The configuration model (`src/configuration/`)
 
@@ -202,8 +315,13 @@ through it:
   simulation time (`get/set_simulation_time`, s) and the output interval
   (`get/set_output_interval`, s) are finite and greater than 0. Each one is
   optional (defaults `default_simulation_time` 1 s, `default_output_interval`
-  0.01 s) and both are always written. The Solver page also has an
-  **Initialize Simulation** button (`initialize_button`), not connected yet.
+  0.01 s) and both are always written. The Solver page also has the
+  **Initialize Simulation** button (`initialize_button`);
+- the particles (`particles` in the file, Particles in the tree) have only a
+  visualization setting: `particles > visualization_settings > opacity`
+  (`get/set_particles_opacity`, from 0 to 1, default
+  `default_particles_opacity` 1), always written. It is in
+  `visualization_defaults()`, so a `particles` without it gets it added.
 
 Editing keeps references consistent: renaming a box with `replace_box_region`
 moves the domain and the volumetric sources that use it to the new name, and
@@ -216,8 +334,8 @@ methods*, so a file and an edit are checked by exactly the same code.
 **Writing.** `write_file` writes the top-level keys in the fixed order of
 `ParticlesPlaygroundConfiguration::top_level_keys()`: `project_name`,
 `global_settings`, `box_regions`, `materials`, `particle_groups`, `sources`, `domain`,
-`solver`. The project tree builds its top-level items from the same list (Project,
-Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver), so the file and the tree
+`solver`, `particles`. The project tree builds its top-level items from the same list (Project,
+Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver, Particles), so the file and the tree
 can never disagree; a test checks the saved order. `read_file` reads (and
 reports, in the session log) the keys in the same order. A new top-level option is
 added to that list, where its tree item goes. Inside the keys: inside a box
@@ -303,9 +421,9 @@ a visualization setting. Every visualization setting has a default, so
 **Options that must have visualization settings, and the validation step.**
 `visualization_defaults()` (in `particles_playground_configuration.cpp`) is the
 single list of every visualization setting: option, setting and default value
-(currently `domain` > `ruler_divisions` = 10).
+(currently `domain` > `ruler_divisions` = 10 and `particles` > `opacity` = 1.0).
 `ParticlesPlaygroundConfiguration::options_with_visualization_settings()`
-returns the options of that list (currently `{"domain"}`). Right after parsing,
+returns the options of that list (currently `{"domain", "particles"}`). Right after parsing,
 `read_file` runs a **validation step**, `complete_visualization_settings(json)`:
 for every option of the list that is in the file, it creates
 `visualization_settings` if needed and adds each setting the file leaves out,
@@ -453,6 +571,22 @@ exact size (`AllocateExact`), and the mappers are `StaticOn` because the data
 never changes after it is built. Do **not** go back to one `vtkCubeSource` plus
 mapper plus actor per box.
 
+**Particles.** `set_particles(QuantitiesManager)` draws the particles of an
+output (the CPU copies of `PARTICLE_POSITIONS` and `PARTICLE_SIZES`; without
+sizes every sphere is `default_particle_diameter`) the VTK way for
+many copies of one shape: one `vtkPolyData` with a point per particle and a
+`"diameter"` point array, one `vtkSphereSource` of diameter 1 (12 × 8 facets),
+and one `vtkGlyph3DMapper` (`SetScaleArray("diameter")`, scale by magnitude),
+which copies the sphere at every point on the GPU. So 100 000 particles are 1
+mapper and 1 actor, not 100 000 sphere sources. Do **not** use one
+`vtkSphereSource` plus actor per particle, or `vtkGlyph3D` (which builds every
+triangle on the CPU). The actor is built once per `set_particles` and re-added
+by `build_scene`, so edits do not rebuild it; only its opacity
+(`particles > visualization_settings > opacity`, read in `set_configuration`)
+is set again. `clear_particles()`, or quantities without positions, remove it.
+Tests:
+`tests/test_post_processor_particles.cpp`.
+
 **Looks.** Faces: opacity `face_opacity` (0.3), a color per box from a
 colorblind-friendly palette. Edges: black, opaque, `edge_line_width` (3 pixels),
 lighting off. The constants are in the class so tests and code agree.
@@ -574,7 +708,7 @@ An item that only holds a list (Regions, Sources) has no settings of its own:
 selecting it shows an empty Settings Editor. Regions and Sources are expanded
 by default. The tree items are a `TreeNode` (`none`, `project`, `regions`,
 `domain`, `box`, `sources`, `source`, `materials`, `fluid_material`,
-`solid_material`, `particle_groups`, `particle_group`, `global_settings`, `solver`) stored in each
+`solid_material`, `particle_groups`, `particle_group`, `global_settings`, `solver`, `particles`) stored in each
 `QTreeWidgetItem`
 (`Qt::UserRole`, plus the index of the box or source); `current_selection()`
 reads it back as a `TreeSelection` (`node`, `index`). The Settings Editor is a

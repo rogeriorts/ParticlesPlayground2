@@ -7,6 +7,7 @@
 #include <optional>
 #include <postprocessor/ruler_geometry.h>
 #include <solver/particles_playground_solver.h>
+#include <solver/quantities_manager.h>
 #include <vector>
 #include <vtkActor.h>
 #include <vtkBillboardTextActor3D.h>
@@ -32,6 +33,8 @@ enum class BoxVisibility : std::uint8_t
 // It draws the box regions (transparent faces and black 3 pixel edges) and, on the domain box, a
 // ruler with the x, y and z coordinates along its edges from the lower corner. The camera starts
 // with every box in view. One box can be highlighted (the box selected in the user interface).
+// Particles (the quantities of an output, e.g. read back from output0.h5) are drawn as spheres
+// of their size.
 class ParticlesPlaygroundPostProcessor
 {
   public:
@@ -47,6 +50,12 @@ class ParticlesPlaygroundPostProcessor
     // Smallest gap between two ruler labels on the screen; a label closer than this to a more
     // important one is hidden for that frame.
     static constexpr double ruler_label_padding = 4.0;
+    static constexpr std::array<double, 3> particle_color{0.2, 0.45, 0.85};
+    // Diameter of the particles of an output without PARTICLE_SIZES, in m
+    static constexpr double default_particle_diameter = 0.01;
+    // Facets of each particle sphere, around and from pole to pole: few, as there can be many
+    static constexpr int particle_sphere_theta_resolution = 12;
+    static constexpr int particle_sphere_phi_resolution = 8;
     static constexpr int default_window_width = 1280;
     static constexpr int default_window_height = 800;
 
@@ -101,6 +110,30 @@ class ParticlesPlaygroundPostProcessor
     void set_marker(std::optional<Real3> point);
     // The first marked point, if any.
     [[nodiscard]] std::optional<Real3> get_marker() const;
+
+    // Shows the particles of `quantities` (the CPU copies of PARTICLE_POSITIONS and
+    // PARTICLE_SIZES, one entry per particle of PARTICLE_DATA), each as a sphere whose diameter
+    // is its size, in the opacity of the configuration (particles > visualization_settings >
+    // opacity). They are drawn with one vtkGlyph3DMapper (the same sphere copied at every point,
+    // by the GPU), so many particles stay fast. The data is copied: `quantities` can go away.
+    // Kept when the scene is rebuilt; replaced by the next call. Without positions, the
+    // particles are removed. The camera does not move.
+    void set_particles(const QuantitiesManager &quantities);
+    // Removes the particles
+    void clear_particles();
+    [[nodiscard]] std::size_t get_particle_count() const
+    {
+        return particle_count;
+    }
+    [[nodiscard]] double get_particles_opacity() const
+    {
+        return particles_opacity;
+    }
+    // The actor of the particles (null without particles), for the tests
+    [[nodiscard]] vtkActor *get_particles_actor() const
+    {
+        return particles_actor.Get();
+    }
 
     // Which boxes are drawn (default: all). The camera does not move.
     void set_box_visibility(BoxVisibility visibility);
@@ -159,6 +192,9 @@ class ParticlesPlaygroundPostProcessor
     [[nodiscard]] bool is_box_shown(std::size_t box_index) const;
 
     ParticlesPlaygroundSolver solver;
+    vtkSmartPointer<vtkActor> particles_actor; // built by set_particles, re-added by build_scene
+    std::size_t particle_count{0};
+    double particles_opacity{ParticlesPlaygroundConfiguration::default_particles_opacity};
     int ruler_divisions{ParticlesPlaygroundConfiguration::default_ruler_divisions};
     vtkSmartPointer<vtkRenderer> renderer;
     vtkSmartPointer<vtkRenderWindow> render_window;

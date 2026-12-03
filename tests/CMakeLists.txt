@@ -15,6 +15,10 @@ list(APPEND TESTS_LIST
   test_particle_groups
   test_global_settings
   test_solver_settings
+  test_particles_settings
+  test_volumetric_source_filling
+  test_memory_manager
+  test_quantities_and_outputs
 )
 
 foreach(test IN LISTS TESTS_LIST)
@@ -34,13 +38,17 @@ foreach(test IN LISTS TESTS_LIST)
   catch_discover_tests(${test} DISCOVERY_MODE PRE_TEST)
 endforeach()
 
+# This test also opens the output files with HDF5 itself, to check their layout.
+target_link_libraries(test_quantities_and_outputs PRIVATE ${PPG_HDF5_CPP})
+
 # The only test that reads examples/: it checks that every example still loads.
 target_compile_definitions(test_examples_are_valid PRIVATE
   PPG_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples"
 )
 
 # Tests that use VTK (they build the 3D scene; one renders it off screen).
-foreach(test IN ITEMS test_post_processor_boxes test_post_processor_domain_ruler)
+foreach(test IN ITEMS test_post_processor_boxes test_post_processor_domain_ruler
+                     test_post_processor_particles)
   add_executable(${test} ${test}.cpp)
   target_link_libraries(${test} PRIVATE
     ppg_postprocessor_lib

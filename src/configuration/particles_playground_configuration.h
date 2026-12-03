@@ -31,7 +31,8 @@
 //   - the global settings: the gravity is a vector of finite numbers, the maximum expected
 //     velocity a finite number greater than 0,
 //   - the solver settings: the simulation time and the output interval are finite numbers
-//     greater than 0.
+//     greater than 0,
+//   - the opacity of the particles is a number from 0 to 1.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -182,6 +183,19 @@ class ParticlesPlaygroundConfiguration
     // Throws std::runtime_error if `interval` is not a finite number greater than 0.
     void set_output_interval(Real interval);
 
+    // --- particles (visualization settings only) --------------------------------------
+    // How the particles are drawn in the 3D view ("particles" > "visualization_settings" in the
+    // file, Particles in the project tree). Always written.
+
+    // From 0 (invisible) to 1 (opaque).
+    static constexpr Real default_particles_opacity = 1.0;
+    [[nodiscard]] Real get_particles_opacity() const
+    {
+        return particles_opacity;
+    }
+    // Throws std::runtime_error if `opacity` is not a number from 0 to 1.
+    void set_particles_opacity(Real opacity);
+
     // --- materials -------------------------------------------------------------------
     // The fluid materials or the solid materials, in the order of the file.
     [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialType type) const;
@@ -231,10 +245,11 @@ class ParticlesPlaygroundConfiguration
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
 
     // The top-level keys of the configuration file in their fixed order: project_name,
-    // global_settings, box_regions, materials, particle_groups, sources, domain, solver. It is the
-    // order of the items of the project tree (Project, Global Settings, Regions, Materials,
-    // Particle Groups, Sources, Domain, Solver), which are built from this list, and the order in
-    // which write_file writes them. A file written by hand may have them in any order.
+    // global_settings, box_regions, materials, particle_groups, sources, domain, solver,
+    // particles. It is the order of the items of the project tree (Project, Global Settings,
+    // Regions, Materials, Particle Groups, Sources, Domain, Solver, Particles), which are built
+    // from this list, and the order in which write_file writes them. A file written by hand may
+    // have them in any order.
     [[nodiscard]] static std::vector<std::string> top_level_keys();
 
     // Every json key of the configuration file. A test checks that each one is documented in
@@ -270,4 +285,5 @@ class ParticlesPlaygroundConfiguration
     KernelType kernel_type{default_kernel_type};
     Real simulation_time{default_simulation_time};
     Real output_interval{default_output_interval};
+    Real particles_opacity{default_particles_opacity};
 };

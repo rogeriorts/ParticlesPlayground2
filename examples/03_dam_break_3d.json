@@ -70,5 +70,10 @@
     "solver": {
         "simulation_time": 1.0,
         "output_interval": 0.01
+    },
+    "particles": {
+        "visualization_settings": {
+            "opacity": 1.0
+        }
     }
 }

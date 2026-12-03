@@ -106,6 +106,8 @@ class ConfigurationDocument
     // The solver settings. Each one does nothing if the value is the same.
     void set_simulation_time(Real time);
     void set_output_interval(Real interval);
+    // The opacity of the particles in the 3D view. Does nothing if it is the same.
+    void set_particles_opacity(Real opacity);
 
     // Adds a volumetric source with a free name ("source", "source 2", ...), in the first box
     // region that is not the domain (or the domain if it is the only box), with the first

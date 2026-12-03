@@ -155,10 +155,11 @@ TEST_CASE("a configuration without boxes and domain writes only the project name
     configuration.write_file(path);
 
     const nlohmann::json written = nlohmann::json::parse(read_text(path));
-    CHECK(written.size() == 3);
+    CHECK(written.size() == 4);
     CHECK(written.at("project_name") == "minimal");
     CHECK(written.contains("global_settings")); // always written, here the defaults
     CHECK(written.contains("solver"));          // the same
+    CHECK(written.contains("particles"));       // the same
 }
 
 TEST_CASE("every configuration file of this test survives a read, write, read round trip")
@@ -288,11 +289,11 @@ TEST_CASE("the solver can take a configuration from memory")
 
 TEST_CASE("the top-level keys have one fixed order: the order of the project tree")
 {
-    // Project, Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver in
-    // the tree
+    // Project, Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver,
+    // Particles in the tree
     CHECK(ParticlesPlaygroundConfiguration::top_level_keys() ==
           std::vector<std::string>{"project_name", "global_settings", "box_regions", "materials",
-                                   "particle_groups", "sources", "domain", "solver"});
+                                   "particle_groups", "sources", "domain", "solver", "particles"});
 
     // A file with every option, written by hand in another order, is saved in the fixed order
     const fs::path folder = scratch_folder("fixed_order");
@@ -300,6 +301,7 @@ TEST_CASE("the top-level keys have one fixed order: the order of the project tre
     {
         std::ofstream out(path);
         out << R"({
+            "particles": { "visualization_settings": { "opacity": 0.5 } },
             "solver": { "simulation_time": 2.0 },
             "global_settings": { "kernel_type": "quintic" },
             "sources": { "volumetric_sources": [ { "name": "s", "particle_group": "g",

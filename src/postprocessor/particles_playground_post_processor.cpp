@@ -12,6 +12,11 @@
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCamera.h>
 #include <vtkCommand.h>
+#include <vtkDoubleArray.h>
+#include <vtkGlyph3DMapper.h>
+#include <vtkPointData.h>
+#include <vtkPoints.h>
+#include <vtkPolyData.h>
 #include <vtkSphereSource.h>
 #include <vtkMath.h>
 #include <vtkTextProperty.h>
@@ -139,6 +144,7 @@ void ParticlesPlaygroundPostProcessor::set_configuration(
 {
     solver.set_configuration(configuration);
     ruler_divisions = configuration.get_domain_ruler_divisions();
+    particles_opacity = configuration.get_particles_opacity();
     build_scene(camera);
 }
 
@@ -174,6 +180,11 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
     highlight_actor = nullptr;
     marker_actors.clear();
     ruler_texts.clear();
+    if (particles_actor != nullptr)
+    {
+        particles_actor->GetProperty()->SetOpacity(particles_opacity);
+        renderer->AddActor(particles_actor);
+    }
 
     const auto &boxes = solver.get_box_regions();
     // Boxes that do not exist anymore are not highlighted
@@ -211,6 +222,73 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
     {
         reset_camera();
     }
+}
+
+void ParticlesPlaygroundPostProcessor::clear_particles()
+{
+    if (particles_actor != nullptr)
+    {
+        renderer->RemoveActor(particles_actor);
+        particles_actor = nullptr;
+    }
+    particle_count = 0;
+}
+
+void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &quantities)
+{
+    clear_particles();
+    const std::size_t count = quantities.get_scope_size(QuantityScope::particle_data);
+    if (count == 0 || !quantities.is_enabled(Quantity::particle_positions) ||
+        !quantities.is_on(Quantity::particle_positions, RunMode::cpu))
+    {
+        return;
+    }
+    const auto *positions =
+        quantities.get_quantity<Real3>(Quantity::particle_positions, RunMode::cpu);
+    // Without sizes (a file that does not have them), every sphere gets the same small size
+    const bool has_sizes = quantities.is_enabled(Quantity::particle_sizes) &&
+                           quantities.is_on(Quantity::particle_sizes, RunMode::cpu);
+    const Real *sizes =
+        has_sizes ? quantities.get_quantity<Real>(Quantity::particle_sizes, RunMode::cpu) : nullptr;
+
+    // One point per particle, with its diameter
+    auto const points = vtkSmartPointer<vtkPoints>::New();
+    points->SetDataTypeToDouble();
+    points->SetNumberOfPoints(static_cast<vtkIdType>(count));
+    auto const diameters = vtkSmartPointer<vtkDoubleArray>::New();
+    diameters->SetName("diameter");
+    diameters->SetNumberOfValues(static_cast<vtkIdType>(count));
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto id = static_cast<vtkIdType>(index);
+        const Real3 &position = positions[index];
+        points->SetPoint(id, position.x, position.y, position.z);
+        diameters->SetValue(id, sizes != nullptr ? sizes[index] : default_particle_diameter);
+    }
+    particle_count = count;
+    auto const cloud = vtkSmartPointer<vtkPolyData>::New();
+    cloud->SetPoints(points);
+    cloud->GetPointData()->AddArray(diameters);
+
+    // A sphere of diameter 1, scaled at each point by its diameter
+    auto const sphere = vtkSmartPointer<vtkSphereSource>::New();
+    sphere->SetRadius(0.5);
+    sphere->SetThetaResolution(particle_sphere_theta_resolution);
+    sphere->SetPhiResolution(particle_sphere_phi_resolution);
+    auto const mapper = vtkSmartPointer<vtkGlyph3DMapper>::New();
+    mapper->SetInputData(cloud);
+    mapper->SetSourceConnection(sphere->GetOutputPort());
+    mapper->SetScaleArray("diameter");
+    mapper->SetScaleModeToScaleByMagnitude();
+    mapper->ScalingOn();
+    mapper->ScalarVisibilityOff();
+
+    particles_actor = vtkSmartPointer<vtkActor>::New();
+    particles_actor->SetMapper(mapper);
+    particles_actor->GetProperty()->SetColor(particle_color.at(0), particle_color.at(1),
+                                             particle_color.at(2));
+    particles_actor->GetProperty()->SetOpacity(particles_opacity);
+    renderer->AddActor(particles_actor);
 }
 
 void ParticlesPlaygroundPostProcessor::build_ruler()

@@ -14,6 +14,7 @@
 class QAction;
 class QCloseEvent;
 class QComboBox;
+class QDoubleSpinBox;
 class QFormLayout;
 class MixedValueSpinBox;
 class QLabel;
@@ -32,8 +33,9 @@ class QVTKOpenGLNativeWidget;
 
 // The items of the project tree. Each top-level key of the configuration file is one top-level
 // item (Project for project_name, Regions for box_regions, Domain for domain, Sources for
-// sources, Global Settings for global_settings, Solver for solver); a list in the file shows its
-// entries as children (one Box item per box region, one Source item per volumetric source).
+// sources, Global Settings for global_settings, Solver for solver, Particles for particles); a list
+// in the file shows its entries as children (one Box item per box region, one Source item per
+// volumetric source).
 enum class TreeNode : std::uint8_t
 {
     none,
@@ -50,6 +52,7 @@ enum class TreeNode : std::uint8_t
     particle_group,
     global_settings,
     solver,
+    particles,
 };
 
 // What is selected in the project tree. index is the box (TreeNode::box), the volumetric
@@ -81,10 +84,10 @@ class MainWindow : public QMainWindow
 
     // Saves the pictures of the window used in the user manual into `folder` (ui_project.png,
     // ui_box_region.png, ui_domain.png, ui_add_box_region.png, ui_add_volumetric_source.png,
-    // ui_volumetric_source.png, ui_global_settings.png, ui_solver.png, ...), selecting the tree
-    // items from the code. The window draws itself into the images: no mouse, keyboard or screen
-    // capture is used, so other windows can never end up in them. Returns false if a file cannot be
-    // written.
+    // ui_volumetric_source.png, ui_global_settings.png, ui_solver.png, ui_particles.png, ...),
+    // selecting the tree items from the code. The window draws itself into the images: no mouse,
+    // keyboard or screen capture is used, so other windows can never end up in them. Returns false
+    // if a file cannot be written.
     bool save_manual_screenshots(const QString &folder);
 
     // Starts the session log: its header, and (when write_file is true) a log file for this
@@ -109,6 +112,7 @@ class MainWindow : public QMainWindow
     QWidget *build_domain_page();
     QWidget *build_global_settings_page();
     QWidget *build_solver_page();
+    QWidget *build_particles_page();
     QWidget *build_box_page();
     QWidget *build_source_page();
     QWidget *build_material_page();
@@ -169,6 +173,16 @@ class MainWindow : public QMainWindow
     void on_kernel_type_chosen(int combo_index);
     void on_simulation_time_edited();
     void on_output_interval_edited();
+    void on_particles_opacity_edited(double opacity);
+    // The Initialize Simulation button
+    void on_initialize_simulation();
+    // Initializes a solver with the configuration as it is in the window (saved or not; it needs
+    // a file path), with the project folder <folder of the configuration file>/<project_name>:
+    // the particles of the volumetric sources go to its quantities manager and are written to
+    // outputs/output0.h5 and outputs/timeset.h5 (time 0). Then both files are read back into
+    // another quantities manager, which is what the 3D view shows. Returns false (with a red
+    // status message and a log line) on error; the view then keeps its particles.
+    bool initialize_simulation();
     void on_add_box();
     void on_duplicate_box();
     // Deletes the selected box region or volumetric source
@@ -230,6 +244,7 @@ class MainWindow : public QMainWindow
     QTreeWidgetItem *groups_item{nullptr};
     QTreeWidgetItem *global_settings_item{nullptr};
     QTreeWidgetItem *solver_item{nullptr};
+    QTreeWidgetItem *particles_item{nullptr};
 
     // actions that depend on the selection
     QAction *add_box_action{nullptr};
@@ -253,6 +268,7 @@ class MainWindow : public QMainWindow
     QWidget *group_page{nullptr};
     QWidget *global_settings_page{nullptr};
     QWidget *solver_page{nullptr};
+    QWidget *particles_page{nullptr};
 
     QLineEdit *project_name_edit{nullptr};
     QComboBox *domain_combo{nullptr};
@@ -262,7 +278,8 @@ class MainWindow : public QMainWindow
     QComboBox *kernel_type_combo{nullptr};
     QLineEdit *simulation_time_edit{nullptr};
     QLineEdit *output_interval_edit{nullptr};
-    QPushButton *initialize_button{nullptr}; // does nothing yet
+    QPushButton *initialize_button{nullptr};
+    QDoubleSpinBox *particles_opacity_spin{nullptr};
 
     QLineEdit *box_name_edit{nullptr};
     QRadioButton *center_mode_button{nullptr};

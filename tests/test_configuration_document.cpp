@@ -254,6 +254,21 @@ TEST_CASE("the simulation time and the output interval are edits; bad values are
     CHECK(document.get_configuration().get_output_interval() == Catch::Approx(0.1));
 }
 
+TEST_CASE("the opacity of the particles is an edit; a bad opacity is refused")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+
+    document.set_particles_opacity(document.get_configuration().get_particles_opacity());
+    CHECK(!document.is_modified());
+    CHECK_THROWS(document.set_particles_opacity(2.0));
+    CHECK(!document.is_modified());
+
+    document.set_particles_opacity(0.25);
+    CHECK(document.is_modified());
+    CHECK(document.get_configuration().get_particles_opacity() == Catch::Approx(0.25));
+}
+
 TEST_CASE("opening a file without its visualization settings adds them and marks a change")
 {
     ConfigurationDocument document;

@@ -30,6 +30,13 @@ option(PPG_SINGLE_PRECISION "Use float instead of double for Real / Real3" OFF)
 find_package(CUDAToolkit REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Catch2 3 CONFIG REQUIRED)
+# HDF5 with its C++ API: the particles files (outputs/output<n>.h5), as in the original
+find_package(hdf5 CONFIG REQUIRED)
+if(TARGET hdf5::hdf5_cpp-shared)
+  set(PPG_HDF5_CPP hdf5::hdf5_cpp-shared)
+else()
+  set(PPG_HDF5_CPP hdf5::hdf5_cpp-static)
+endif()
 find_package(Qt6 CONFIG REQUIRED COMPONENTS Widgets OpenGLWidgets)
 find_package(VTK CONFIG REQUIRED COMPONENTS
   CommonCore
@@ -41,7 +48,7 @@ find_package(VTK CONFIG REQUIRED COMPONENTS
   IOImage
   GUISupportQt
   RenderingFreeType # text in the 3D view (ruler labels)
-  FiltersSources    # the sphere of the point marker (seed point of a volumetric source)
+  FiltersSources    # the sphere of the point marker and of the particles
 )
 
 # Every executable that links VTK must call this, so VTK registers its OpenGL render window
