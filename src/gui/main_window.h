@@ -174,6 +174,8 @@ class MainWindow : public QMainWindow
     void on_simulation_time_edited();
     void on_output_interval_edited();
     void on_particles_opacity_edited(double opacity);
+    // A choice in the Color by list of the Particles page (its index in coloring_options())
+    void on_particles_color_chosen(int combo_index);
     // The Initialize Simulation button
     void on_initialize_simulation();
     // Initializes a solver with the configuration as it is in the window (saved or not; it needs
@@ -280,6 +282,7 @@ class MainWindow : public QMainWindow
     QLineEdit *output_interval_edit{nullptr};
     QPushButton *initialize_button{nullptr};
     QDoubleSpinBox *particles_opacity_spin{nullptr};
+    QComboBox *particles_color_combo{nullptr};
 
     QLineEdit *box_name_edit{nullptr};
     QRadioButton *center_mode_button{nullptr};

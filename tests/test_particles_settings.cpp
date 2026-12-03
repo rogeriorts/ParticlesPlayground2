@@ -70,7 +70,11 @@ TEST_CASE("the opacity of the particles has a default")
             read_changed("no_settings", [](json &c) { c["particles"] = json::object(); }, &report);
         CHECK(configuration.get_particles_opacity() == Approx(1.0));
         CHECK(report.added_defaults ==
-              std::vector<std::string>{"particles > visualization_settings > opacity = 1.0"});
+              std::vector<std::string>{
+                  "particles > visualization_settings > opacity = 1.0",
+                  "particles > visualization_settings > color_by = \"none\"",
+                  "particles > visualization_settings > color_component = \"magnitude\""});
+        CHECK(!configuration.get_particles_coloring().quantity.has_value());
     }
 }
 
@@ -123,4 +127,89 @@ TEST_CASE("setting the opacity of the particles keeps it from 0 to 1")
     CHECK_THROWS(configuration.set_particles_opacity(1.01));
     CHECK_THROWS(configuration.set_particles_opacity(std::numeric_limits<Real>::quiet_NaN()));
     CHECK(configuration.get_particles_opacity() == Approx(0.5)); // unchanged
+}
+
+// --- coloring -----------------------------------------------------------------------
+
+TEST_CASE("the coloring of the particles is read from its visualization settings")
+{
+    const auto configuration = ParticlesPlaygroundConfiguration::read_file(data("particles.json"));
+    const ParticleColoring &coloring = configuration.get_particles_coloring();
+    REQUIRE(coloring.quantity.has_value());
+    CHECK(coloring.quantity == Quantity::particle_positions);
+    CHECK(coloring.component == ColorComponent::y);
+}
+
+TEST_CASE("the coloring is written with the opacity, and read back")
+{
+    ParticlesPlaygroundConfiguration configuration;
+    configuration.set_project_name("coloring");
+    configuration.set_particles_coloring(ParticleColoring{Quantity::particle_sizes, {}});
+    const fs::path path = fs::temp_directory_path() / "ppg2_particles_settings_coloring.json";
+    configuration.write_file(path);
+
+    std::ifstream in(path);
+    const json written = json::parse(in);
+    const json &settings = written.at("particles").at("visualization_settings");
+    CHECK(settings.at("color_by") == "PARTICLE_SIZES");
+    CHECK(settings.at("color_component") == "magnitude");
+    CHECK(ParticlesPlaygroundConfiguration::read_file(path).get_particles_coloring() ==
+          configuration.get_particles_coloring());
+}
+
+TEST_CASE("a scalar quantity, or solid color, keep the component at magnitude")
+{
+    ParticlesPlaygroundConfiguration configuration;
+    configuration.set_particles_coloring(
+        ParticleColoring{Quantity::particle_sizes, ColorComponent::z});
+    CHECK(configuration.get_particles_coloring().component == ColorComponent::magnitude);
+    configuration.set_particles_coloring(ParticleColoring{std::nullopt, ColorComponent::x});
+    CHECK(configuration.get_particles_coloring().component == ColorComponent::magnitude);
+    configuration.set_particles_coloring(
+        ParticleColoring{Quantity::particle_positions, ColorComponent::z});
+    CHECK(configuration.get_particles_coloring().component == ColorComponent::z);
+}
+
+TEST_CASE("a wrong coloring is refused, and the message says why")
+{
+    SECTION("a quantity that does not exist")
+    {
+        CHECK_THROWS_WITH(
+            read_changed(
+                "unknown_quantity", [](json &c)
+                { c["particles"]["visualization_settings"]["color_by"] = "PARTICLE_COLORS"; }),
+            ContainsSubstring(R"("color_by" must be "none" or a quantity saved)"));
+    }
+    SECTION("not text")
+    {
+        CHECK_THROWS_WITH(
+            read_changed("number_quantity",
+                         [](json &c) { c["particles"]["visualization_settings"]["color_by"] = 3; }),
+            ContainsSubstring("PARTICLE_POSITIONS"));
+    }
+    SECTION("a component that does not exist")
+    {
+        CHECK_THROWS_WITH(
+            read_changed("bad_component", [](json &c)
+                         { c["particles"]["visualization_settings"]["color_component"] = "w"; }),
+            ContainsSubstring(R"("color_component" must be "magnitude", "x", "y" or "z")"));
+    }
+}
+
+TEST_CASE("the coloring options are solid color and every quantity saved on disk")
+{
+    const std::vector<ParticleColoring> options = coloring_options();
+    std::vector<std::string> labels;
+    labels.reserve(options.size());
+    for (const ParticleColoring &option : options)
+    {
+        labels.push_back(coloring_label(option));
+    }
+    CHECK(labels == std::vector<std::string>{"", "PARTICLE_POSITIONS Magnitude",
+                                             "PARTICLE_POSITIONS (x)", "PARTICLE_POSITIONS (y)",
+                                             "PARTICLE_POSITIONS (z)", "PARTICLE_SIZES",
+                                             "PARTICLE_GROUP_IDS"});
+    CHECK(!options.front().quantity.has_value());
+    CHECK(color_component_from_name("y") == ColorComponent::y);
+    CHECK(!color_component_from_name("Y").has_value());
 }

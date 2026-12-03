@@ -11,8 +11,13 @@
 #include <vector>
 #include <vtkActor.h>
 #include <vtkBillboardTextActor3D.h>
+#include <vtkGlyph3DMapper.h>
+#include <vtkLookupTable.h>
+#include <vtkPolyData.h>
 #include <vtkRenderWindow.h>
 #include <vtkRenderer.h>
+#include <vtkScalarBarActor.h>
+#include <vtkTextActor.h>
 #include <vtkSmartPointer.h>
 
 // What happens to the camera when the scene is rebuilt.
@@ -53,6 +58,15 @@ class ParticlesPlaygroundPostProcessor
     static constexpr std::array<double, 3> particle_color{0.2, 0.45, 0.85};
     // Diameter of the particles of an output without PARTICLE_SIZES, in m
     static constexpr double default_particle_diameter = 0.01;
+    // The colors of a quantity: from blue (smallest value) to red (largest), as hues of HSV
+    static constexpr double color_low_hue = 0.667;
+    static constexpr double color_high_hue = 0.0;
+    // The color bar: bottom left corner, in fractions of the view
+    static constexpr std::array<double, 2> color_bar_position{0.04, 0.03};
+    static constexpr std::array<double, 2> color_bar_size{0.35, 0.15};
+    static constexpr int color_bar_font_size = 14;
+    // Name of the point array that holds the value that colors each particle
+    static constexpr const char *color_array_name = "color";
     // Facets of each particle sphere, around and from pole to pole: few, as there can be many
     static constexpr int particle_sphere_theta_resolution = 12;
     static constexpr int particle_sphere_phi_resolution = 8;
@@ -114,10 +128,13 @@ class ParticlesPlaygroundPostProcessor
     // Shows the particles of `quantities` (the CPU copies of PARTICLE_POSITIONS and
     // PARTICLE_SIZES, one entry per particle of PARTICLE_DATA), each as a sphere whose diameter
     // is its size, in the opacity of the configuration (particles > visualization_settings >
-    // opacity). They are drawn with one vtkGlyph3DMapper (the same sphere copied at every point,
-    // by the GPU), so many particles stay fast. The data is copied: `quantities` can go away.
-    // Kept when the scene is rebuilt; replaced by the next call. Without positions, the
-    // particles are removed. The camera does not move.
+    // opacity). Every enabled quantity saved on disk is kept with the particles (a point array
+    // named after it), so the particles can be colored by any of them: see
+    // particles > visualization_settings > color_by / color_component. A colored view has a color
+    // bar in the bottom left corner, titled with coloring_label(). They are drawn with one
+    // vtkGlyph3DMapper (the same sphere copied at every point, by the GPU), so many particles stay
+    // fast. The data is copied: `quantities` can go away. Kept when the scene is rebuilt; replaced
+    // by the next call. Without positions, the particles are removed. The camera does not move.
     void set_particles(const QuantitiesManager &quantities);
     // Removes the particles
     void clear_particles();
@@ -133,6 +150,22 @@ class ParticlesPlaygroundPostProcessor
     [[nodiscard]] vtkActor *get_particles_actor() const
     {
         return particles_actor.Get();
+    }
+    // What colors the particles (from the configuration)
+    [[nodiscard]] const ParticleColoring &get_particles_coloring() const
+    {
+        return particles_coloring;
+    }
+    // The color bar and its label (coloring_label(), just above it), null when the particles
+    // are not colored by a quantity (solid color, no particles, or the shown particles do not
+    // have that quantity)
+    [[nodiscard]] vtkScalarBarActor *get_color_bar() const
+    {
+        return color_bar.Get();
+    }
+    [[nodiscard]] vtkTextActor *get_color_bar_title() const
+    {
+        return color_bar_title.Get();
     }
 
     // Which boxes are drawn (default: all). The camera does not move.
@@ -192,9 +225,19 @@ class ParticlesPlaygroundPostProcessor
     [[nodiscard]] bool is_box_shown(std::size_t box_index) const;
 
     ParticlesPlaygroundSolver solver;
+    // Colors the particles as particles_coloring says (or in one color), and makes the color bar
+    void apply_particle_coloring();
+    void remove_color_bar();
+
     vtkSmartPointer<vtkActor> particles_actor; // built by set_particles, re-added by build_scene
+    vtkSmartPointer<vtkPolyData> particles_cloud;
+    vtkSmartPointer<vtkGlyph3DMapper> particles_mapper;
+    vtkSmartPointer<vtkLookupTable> particles_lookup_table;
+    vtkSmartPointer<vtkScalarBarActor> color_bar; // null when not colored by a quantity
+    vtkSmartPointer<vtkTextActor> color_bar_title;
     std::size_t particle_count{0};
     double particles_opacity{ParticlesPlaygroundConfiguration::default_particles_opacity};
+    ParticleColoring particles_coloring;
     int ruler_divisions{ParticlesPlaygroundConfiguration::default_ruler_divisions};
     vtkSmartPointer<vtkRenderer> renderer;
     vtkSmartPointer<vtkRenderWindow> render_window;

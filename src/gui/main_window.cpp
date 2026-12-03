@@ -632,8 +632,24 @@ QWidget *MainWindow::build_particles_page()
         tr("particles > visualization_settings > opacity in the configuration file (0 "
            "invisible, 1 opaque)"));
     visualization->addRow(tr("Opacity"), particles_opacity_spin);
+
+    // Solid color, then every quantity saved on disk (a vector as its magnitude and x, y, z)
+    particles_color_combo = new QComboBox();
+    for (const ParticleColoring &option : coloring_options())
+    {
+        particles_color_combo->addItem(
+            option.quantity.has_value() ? to_qstring(coloring_label(option)) : tr("Solid color"));
+    }
+    particles_color_combo->setToolTip(
+        tr("particles > visualization_settings > color_by and color_component in the "
+           "configuration file"));
+    visualization->addRow(tr("Color by"), particles_color_combo);
+
     connect(particles_opacity_spin, &QDoubleSpinBox::valueChanged, this,
             &MainWindow::on_particles_opacity_edited);
+    // activated: only a choice of the user, never a change made while filling the page
+    connect(particles_color_combo, &QComboBox::activated, this,
+            &MainWindow::on_particles_color_chosen);
     return make_page(this, nullptr, visualization);
 }
 
@@ -1143,6 +1159,14 @@ void MainWindow::refresh_settings_editor()
     case TreeNode::particles:
         settings_title->setText(tr("Particles"));
         particles_opacity_spin->setValue(configuration.get_particles_opacity());
+        {
+            const std::vector<ParticleColoring> options = coloring_options();
+            const auto chosen =
+                std::find(options.begin(), options.end(), configuration.get_particles_coloring());
+            particles_color_combo->setCurrentIndex(
+                chosen == options.end() ? 0
+                                        : static_cast<int>(std::distance(options.begin(), chosen)));
+        }
         settings_pages->setCurrentWidget(particles_page);
         break;
     case TreeNode::box:
@@ -1717,6 +1741,16 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
     {
         initialize_simulation();
         saved = save({TreeNode::particles}, QStringLiteral("ui_particles.png"), false) && saved;
+        // Colored by the height (an edit of the copy in tmp\, which is never saved)
+        try_edit(
+            [this]
+            {
+                document.set_particles_coloring(
+                    ParticleColoring{Quantity::particle_positions, ColorComponent::y});
+                return TreeSelection{TreeNode::particles};
+            });
+        saved =
+            save({TreeNode::particles}, QStringLiteral("ui_particles_colored.png"), false) && saved;
     }
     return saved;
 }
@@ -1813,6 +1847,22 @@ void MainWindow::on_maximum_expected_velocity_edited()
         [this, value]
         {
             document.set_maximum_expected_velocity(static_cast<Real>(value));
+            return current_selection();
+        });
+}
+
+void MainWindow::on_particles_color_chosen(int combo_index)
+{
+    const std::vector<ParticleColoring> options = coloring_options();
+    if (refreshing || combo_index < 0 || static_cast<std::size_t>(combo_index) >= options.size())
+    {
+        return;
+    }
+    const ParticleColoring coloring = options.at(static_cast<std::size_t>(combo_index));
+    try_edit(
+        [this, &coloring]
+        {
+            document.set_particles_coloring(coloring);
             return current_selection();
         });
 }

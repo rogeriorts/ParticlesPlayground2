@@ -869,10 +869,10 @@ numbers, they are not deleted: the timeset lists the outputs of the last run.
 
 | | |
 |---|---|
-| **Type** | a group of settings: `visualization_settings` > `opacity` (visualization) |
+| **Type** | a group of settings: `visualization_settings` > `opacity`, `color_by`, `color_component` (all visualization) |
 | **Required** | no (default: every setting at its default value) |
 | **In the window** | project tree > **Particles** (the last item) > Visualization Settings |
-| **Example** | `"particles": { "visualization_settings": { "opacity": 1.0 } }` |
+| **Example** | `"particles": { "visualization_settings": { "opacity": 1.0, "color_by": "PARTICLE_POSITIONS", "color_component": "y" } }` |
 
 How the particles made by **Initialize Simulation** are drawn in the 3D view.
 It changes nothing in the simulation.
@@ -880,14 +880,31 @@ It changes nothing in the simulation.
 | Setting | Kind | Meaning |
 |---|---|---|
 | `visualization_settings` > `opacity` | visualization | optional, default `1.0`. A number from `0` (invisible) to `1` (opaque): lower it to see through the particles |
+| `visualization_settings` > `color_by` | visualization | optional, default `"none"`: every particle in the same blue. Or the name of a quantity saved on disk: `"PARTICLE_POSITIONS"` (m), `"PARTICLE_SIZES"` (m) or `"PARTICLE_GROUP_IDS"` (the position of the particle group in `particle_groups`, from 0). Each particle is then colored by its value, from blue (smallest) to red (largest) |
+| `visualization_settings` > `color_component` | visualization | optional, default `"magnitude"`. For a quantity that is a vector (`PARTICLE_POSITIONS`): `"magnitude"` (its length, √(x² + y² + z²)), `"x"`, `"y"` or `"z"`. Not used by the other quantities (they have one value), nor by `"none"`: the window then writes `"magnitude"` |
 
 Particles has no simulation settings.
 
 **In the window:** click **Particles** in the project tree. In
-**Visualization Settings**, set **Opacity** (type it, or use the arrows: steps
-of 0.1). The particles in the 3D view change at once.
+**Visualization Settings**:
+
+- **Opacity**: type it, or use the arrows (steps of 0.1).
+- **Color by**: choose **Solid color**, or a quantity saved on disk. A vector
+  quantity has four choices: its **Magnitude** and each component, for example
+  `PARTICLE_POSITIONS Magnitude`, `PARTICLE_POSITIONS (x)`,
+  `PARTICLE_POSITIONS (y)`, `PARTICLE_POSITIONS (z)`. A quantity with one value
+  has one choice, its name (`PARTICLE_SIZES`, `PARTICLE_GROUP_IDS`).
+
+The particles in the 3D view change at once. When they are colored by a
+quantity, a **color bar** in the bottom left corner of the 3D view shows which
+color is which value, from the smallest value of the particles (blue) to the
+largest (red); its title is the choice of **Color by**. The colors use the
+particles shown, the ones read back from the output: if they do not have the
+chosen quantity, they are drawn in the solid color, without a color bar.
 
 ![Particles selected, after Initialize Simulation: the particles of the water column](images/ui_particles.png)
+
+![The particles colored by their height, PARTICLE_POSITIONS (y), with the color bar](images/ui_particles_colored.png)
 
 **In the configuration file:**
 
@@ -896,15 +913,17 @@ of 0.1). The particles in the 3D view change at once.
     "project_name": "dam_break_3d",
     "particles": {
         "visualization_settings": {
-            "opacity": 1.0
+            "opacity": 1.0,
+            "color_by": "PARTICLE_POSITIONS",
+            "color_component": "y"
         }
     }
 }
 ```
 
 `particles` can be left out: the default is used. When it is in the file
-without its `visualization_settings` (or without `opacity`), the missing
-setting is added with its default value (see "Options that must have
+without its `visualization_settings` (or without one of its settings), the
+missing settings are added with their default values (see "Options that must have
 visualization settings" in section 3). The window always writes it, as the
 last top-level key.
 
@@ -966,6 +985,8 @@ the window (File > Open) show them when they read the file.
 | `particles` is not written between braces | `particles: must be written as { "visualization_settings": { "opacity": 1.0 } }` | Follow the example of `particles` in section 4. |
 | `opacity` written directly in `particles` | `particles: "opacity" only changes the 3D view, so it goes inside "visualization_settings": ...` | Move it into `"visualization_settings"`. |
 | `opacity` is below 0, above 1 or not a number | `particles: "opacity" must be a number from 0 (invisible) to 1 (opaque)` | Write a number from 0 to 1, without quotes. |
+| `color_by` is not `"none"` nor a quantity saved on disk, e.g. `"positions"` | `particles: "color_by" must be "none" or a quantity saved on disk: "PARTICLE_POSITIONS", "PARTICLE_SIZES", "PARTICLE_GROUP_IDS"` | Write one of those names exactly, in upper case. |
+| `color_component` is not one of the components, e.g. `"X"` | `particles: "color_component" must be "magnitude", "x", "y" or "z"` | Write one of those, in lower case. |
 | **Initialize Simulation** on a configuration that was never saved | `Initialize Simulation: save the configuration file first. The outputs are written next to it.` | Save the configuration (File > Save As), then press the button again. |
 | Moving a box region (in the window) away from a custom seed point of its source | `the seed point of the volumetric source "<source>" would be outside the box "<name>": ...` | Move the seed point first, or use the center. |
 

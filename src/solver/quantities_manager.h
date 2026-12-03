@@ -1,7 +1,7 @@
 #pragma once
 
 #include <solver/memory_manager.h>
-#include <solver/quantities.h>
+#include <data/quantities.h>
 #include <stdexcept>
 #include <string>
 #include <vector>

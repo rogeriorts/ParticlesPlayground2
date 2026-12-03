@@ -317,11 +317,20 @@ through it:
   optional (defaults `default_simulation_time` 1 s, `default_output_interval`
   0.01 s) and both are always written. The Solver page also has the
   **Initialize Simulation** button (`initialize_button`);
-- the particles (`particles` in the file, Particles in the tree) have only a
-  visualization setting: `particles > visualization_settings > opacity`
-  (`get/set_particles_opacity`, from 0 to 1, default
-  `default_particles_opacity` 1), always written. It is in
-  `visualization_defaults()`, so a `particles` without it gets it added.
+- the particles (`particles` in the file, Particles in the tree) have only
+  visualization settings, always written and all in `visualization_defaults()`
+  (so a `particles` without one gets it added):
+  `particles > visualization_settings > opacity` (`get/set_particles_opacity`,
+  from 0 to 1, default `default_particles_opacity` 1), and the coloring,
+  `color_by` (`"none"` or the name of a quantity saved on disk) and
+  `color_component` (`"magnitude"`, `"x"`, `"y"`, `"z"`), kept together as a
+  `ParticleColoring` (`data/particle_coloring.h`: an optional `Quantity` and a
+  `ColorComponent`; `get/set_particles_coloring`). `set_particles_coloring`
+  normalizes: a scalar quantity, or none, always has `magnitude`.
+  `coloring_options()` lists every choice of the window, in order, and
+  `coloring_label()` gives its text (`PARTICLE_POSITIONS (x)` ...).
+  `quantities.h` is in `src/data/` (not `src/solver/`) so the configuration can
+  check the quantity names.
 
 Editing keeps references consistent: renaming a box with `replace_box_region`
 moves the domain and the volumetric sources that use it to the new name, and
@@ -421,7 +430,8 @@ a visualization setting. Every visualization setting has a default, so
 **Options that must have visualization settings, and the validation step.**
 `visualization_defaults()` (in `particles_playground_configuration.cpp`) is the
 single list of every visualization setting: option, setting and default value
-(currently `domain` > `ruler_divisions` = 10 and `particles` > `opacity` = 1.0).
+(currently `domain` > `ruler_divisions` = 10, and `particles` > `opacity` = 1.0,
+`color_by` = `"none"`, `color_component` = `"magnitude"`).
 `ParticlesPlaygroundConfiguration::options_with_visualization_settings()`
 returns the options of that list (currently `{"domain", "particles"}`). Right after parsing,
 `read_file` runs a **validation step**, `complete_visualization_settings(json)`:
@@ -584,8 +594,25 @@ triangle on the CPU). The actor is built once per `set_particles` and re-added
 by `build_scene`, so edits do not rebuild it; only its opacity
 (`particles > visualization_settings > opacity`, read in `set_configuration`)
 is set again. `clear_particles()`, or quantities without positions, remove it.
-Tests:
-`tests/test_post_processor_particles.cpp`.
+
+**Coloring the particles.** `set_particles` also copies every enabled quantity
+saved on disk into a point array of the same `vtkPolyData`, named after the
+quantity (3 components for a `Real3`). `apply_particle_coloring()` (run by
+`set_particles` and by `build_scene`, so a new coloring in the configuration
+recolors at once) computes the value of each particle into the point array
+`"color"` (`color_array_name`): the scalar, or for a vector its magnitude
+(√(x² + y² + z²), computed here) or one component. That array is made the
+active scalars, the mapper maps it through a `vtkLookupTable` from blue
+(`color_low_hue`) to red (`color_high_hue`) over its range (a range of one
+value is widened a little), and a horizontal `vtkScalarBarActor` (module
+`RenderingAnnotation`) is added in the bottom left corner
+(`color_bar_position`, `color_bar_size`) with its numbers below it (black, `%.3g`).
+Its label, `coloring_label()`, is a `vtkTextActor` of its own just above the
+bar (`get_color_bar_title()`): the title of `vtkScalarBarActor` shares the box of
+the numbers and covers them. Solid color, or a quantity the shown particles do
+not have, turns the mapper's scalars off and removes the bar and its label
+(`get_color_bar()` is then null).
+Tests: `tests/test_post_processor_particles.cpp`.
 
 **Looks.** Faces: opacity `face_opacity` (0.3), a color per box from a
 colorblind-friendly palette. Edges: black, opaque, `edge_line_width` (3 pixels),

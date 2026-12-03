@@ -55,6 +55,9 @@ constexpr const char *key_simulation_time = "simulation_time";
 constexpr const char *key_output_interval = "output_interval";
 constexpr const char *key_particles = "particles";
 constexpr const char *key_opacity = "opacity";
+constexpr const char *key_color_by = "color_by";
+constexpr const char *key_color_component = "color_component";
+constexpr const char *color_by_none = "none";
 
 const char *materials_key_of(MaterialType type)
 {
@@ -64,6 +67,38 @@ const char *materials_key_of(MaterialType type)
 std::string_view opacity_rule()
 {
     return "particles: \"opacity\" must be a number from 0 (invisible) to 1 (opaque)";
+}
+
+std::string color_by_rule()
+{
+    std::string names;
+    for (const QuantityInfo &info : quantity_table)
+    {
+        if (info.saved_on_disk)
+        {
+            names += std::string(names.empty() ? "" : ", ") + "\"" + std::string(info.name) + "\"";
+        }
+    }
+    return std::string(R"(particles: "color_by" must be ")") + color_by_none +
+           "\" or a quantity saved on disk: " + names;
+}
+
+std::string_view color_component_rule()
+{
+    return R"(particles: "color_component" must be "magnitude", "x", "y" or "z")";
+}
+
+// The quantity saved on disk with this name
+std::optional<Quantity> saved_quantity_named(const std::string &name)
+{
+    for (const QuantityInfo &info : quantity_table)
+    {
+        if (info.saved_on_disk && info.name == name)
+        {
+            return info.quantity;
+        }
+    }
+    return std::nullopt;
 }
 
 std::string ruler_divisions_rule()
@@ -113,6 +148,16 @@ const std::vector<VisualizationDefault> &visualization_defaults()
             key_particles,
             key_opacity,
             json(ParticlesPlaygroundConfiguration::default_particles_opacity),
+        },
+        {
+            key_particles,
+            key_color_by,
+            json(color_by_none),
+        },
+        {
+            key_particles,
+            key_color_component,
+            json(std::string(color_component_name(ColorComponent::magnitude))),
         },
     };
     return defaults;
@@ -1131,6 +1176,53 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
                 describe_number(configuration.get_particles_opacity()) +
                     (opacity_added ? " (default)" : ""),
             });
+
+            // color_by: "none" or a quantity saved on disk; color_component: of a vector
+            const json &color_by_json = visualization.at(key_color_by);
+            if (!color_by_json.is_string())
+            {
+                fail(2, key_color_by, color_by_rule());
+            }
+            ParticleColoring coloring;
+            if (color_by_json.get<std::string>() != color_by_none)
+            {
+                coloring.quantity = saved_quantity_named(color_by_json.get<std::string>());
+                if (!coloring.quantity.has_value())
+                {
+                    fail(2, key_color_by, color_by_rule());
+                }
+            }
+            const bool color_by_added = was_added(key_particles, key_color_by);
+            report.keys.push_back({
+                2,
+                key_color_by,
+                color_by_added ? KeyStatus::added : KeyStatus::found,
+                color_by_json.dump() + (coloring.quantity.has_value() ? "" : " (one solid color)") +
+                    (color_by_added ? " (default)" : ""),
+            });
+
+            const json &component_json = visualization.at(key_color_component);
+            const auto component =
+                component_json.is_string()
+                    ? color_component_from_name(component_json.get<std::string>())
+                    : std::nullopt;
+            if (!component.has_value())
+            {
+                fail(2, key_color_component, std::string(color_component_rule()));
+            }
+            coloring.component = component.value_or(ColorComponent::magnitude);
+            const bool component_used =
+                coloring.quantity.has_value() &&
+                info_of(*coloring.quantity).data_type == QuantityDataType::real3;
+            configuration.set_particles_coloring(coloring);
+            const bool component_added = was_added(key_particles, key_color_component);
+            report.keys.push_back({
+                2,
+                key_color_component,
+                component_added ? KeyStatus::added : KeyStatus::found,
+                component_json.dump() + (component_used ? "" : " (not used)") +
+                    (component_added ? " (default)" : ""),
+            });
         }
         else
         {
@@ -1139,7 +1231,8 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
                 key_particles,
                 KeyStatus::not_in_file,
                 "default values: visualization_settings > opacity " +
-                    describe_number(configuration.get_particles_opacity()),
+                    describe_number(configuration.get_particles_opacity()) + ", color_by \"" +
+                    color_by_none + R"(", color_component "magnitude")",
             });
         }
 
@@ -1239,6 +1332,11 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
     ordered_json particles;
     ordered_json particles_visualization;
     particles_visualization[key_opacity] = particles_opacity;
+    particles_visualization[key_color_by] = particles_coloring.quantity.has_value()
+                                                ? std::string(name_of(*particles_coloring.quantity))
+                                                : std::string(color_by_none);
+    particles_visualization[key_color_component] =
+        std::string(color_component_name(particles_coloring.component));
     particles[key_visualization_settings] = std::move(particles_visualization);
     options.emplace_back(key_particles, std::move(particles));
 
@@ -1418,6 +1516,15 @@ void ParticlesPlaygroundConfiguration::set_particles_opacity(Real opacity)
         throw std::runtime_error(std::string(opacity_rule()));
     }
     particles_opacity = opacity;
+}
+
+void ParticlesPlaygroundConfiguration::set_particles_coloring(const ParticleColoring &coloring)
+{
+    if (coloring.quantity.has_value() && !info_of(*coloring.quantity).saved_on_disk)
+    {
+        throw std::runtime_error(color_by_rule());
+    }
+    particles_coloring = normalized(coloring);
 }
 
 void ParticlesPlaygroundConfiguration::set_domain_ruler_divisions(int divisions)
@@ -1790,5 +1897,7 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_output_interval,
         key_particles,
         key_opacity,
+        key_color_by,
+        key_color_component,
     };
 }

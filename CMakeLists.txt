@@ -48,6 +48,7 @@ find_package(VTK CONFIG REQUIRED COMPONENTS
   IOImage
   GUISupportQt
   RenderingFreeType # text in the 3D view (ruler labels)
+  RenderingAnnotation # the color bar of the particles
   FiltersSources    # the sphere of the point marker and of the particles
 )
 

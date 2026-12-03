@@ -4,6 +4,8 @@
 #include <postprocessor/ruler_geometry.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <array>
 #include <stdexcept>
 #include <string>
@@ -13,12 +15,14 @@
 #include <vtkCamera.h>
 #include <vtkCommand.h>
 #include <vtkDoubleArray.h>
+#include <vtkCoordinate.h>
 #include <vtkGlyph3DMapper.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
 #include <vtkSphereSource.h>
 #include <vtkMath.h>
+#include <vtkTextActor.h>
 #include <vtkTextProperty.h>
 #include <vtkTextRenderer.h>
 #include <vtkInteractorStyleTrackballCamera.h>
@@ -145,6 +149,7 @@ void ParticlesPlaygroundPostProcessor::set_configuration(
     solver.set_configuration(configuration);
     ruler_divisions = configuration.get_domain_ruler_divisions();
     particles_opacity = configuration.get_particles_opacity();
+    particles_coloring = configuration.get_particles_coloring();
     build_scene(camera);
 }
 
@@ -185,6 +190,7 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
         particles_actor->GetProperty()->SetOpacity(particles_opacity);
         renderer->AddActor(particles_actor);
     }
+    apply_particle_coloring(); // also adds the color bar
 
     const auto &boxes = solver.get_box_regions();
     // Boxes that do not exist anymore are not highlighted
@@ -231,6 +237,9 @@ void ParticlesPlaygroundPostProcessor::clear_particles()
         renderer->RemoveActor(particles_actor);
         particles_actor = nullptr;
     }
+    remove_color_bar();
+    particles_cloud = nullptr;
+    particles_mapper = nullptr;
     particle_count = 0;
 }
 
@@ -270,6 +279,44 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
     cloud->SetPoints(points);
     cloud->GetPointData()->AddArray(diameters);
 
+    // Every quantity saved on disk that the particles have, to color them by it: a point array
+    // named after the quantity (3 components for a vector)
+    for (const QuantityInfo &info : quantity_table)
+    {
+        if (info.scope != QuantityScope::particle_data || !info.saved_on_disk ||
+            !quantities.is_enabled(info.quantity) || !quantities.is_on(info.quantity, RunMode::cpu))
+        {
+            continue;
+        }
+        auto const values = vtkSmartPointer<vtkDoubleArray>::New();
+        values->SetName(std::string(info.name).c_str());
+        values->SetNumberOfComponents(info.data_type == QuantityDataType::real3 ? 3 : 1);
+        values->SetNumberOfTuples(static_cast<vtkIdType>(count));
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto id = static_cast<vtkIdType>(index);
+            switch (info.data_type)
+            {
+            case QuantityDataType::real3:
+            {
+                const Real3 &value =
+                    quantities.get_quantity<Real3>(info.quantity, RunMode::cpu)[index];
+                values->SetTuple3(id, value.x, value.y, value.z);
+                break;
+            }
+            case QuantityDataType::real:
+                values->SetValue(id,
+                                 quantities.get_quantity<Real>(info.quantity, RunMode::cpu)[index]);
+                break;
+            case QuantityDataType::int16:
+                values->SetValue(
+                    id, quantities.get_quantity<std::int16_t>(info.quantity, RunMode::cpu)[index]);
+                break;
+            }
+        }
+        cloud->GetPointData()->AddArray(values);
+    }
+
     // A sphere of diameter 1, scaled at each point by its diameter
     auto const sphere = vtkSmartPointer<vtkSphereSource>::New();
     sphere->SetRadius(0.5);
@@ -289,6 +336,132 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
                                              particle_color.at(2));
     particles_actor->GetProperty()->SetOpacity(particles_opacity);
     renderer->AddActor(particles_actor);
+    particles_cloud = cloud;
+    particles_mapper = mapper;
+    apply_particle_coloring();
+}
+
+void ParticlesPlaygroundPostProcessor::remove_color_bar()
+{
+    if (color_bar != nullptr)
+    {
+        renderer->RemoveActor2D(color_bar);
+        color_bar = nullptr;
+    }
+    if (color_bar_title != nullptr)
+    {
+        renderer->RemoveActor2D(color_bar_title);
+        color_bar_title = nullptr;
+    }
+}
+
+void ParticlesPlaygroundPostProcessor::apply_particle_coloring()
+{
+    remove_color_bar();
+    if (particles_actor == nullptr || particles_cloud == nullptr || particles_mapper == nullptr)
+    {
+        return;
+    }
+    vtkDataArray *source = particles_coloring.quantity.has_value()
+                               ? particles_cloud->GetPointData()->GetArray(
+                                     std::string(name_of(*particles_coloring.quantity)).c_str())
+                               : nullptr;
+    if (source == nullptr)
+    {
+        // One solid color: no quantity chosen, or the particles do not have it
+        particles_mapper->ScalarVisibilityOff();
+        return;
+    }
+
+    // The value of each particle: the quantity, or for a vector its magnitude or one component
+    const vtkIdType count = source->GetNumberOfTuples();
+    auto const colors = vtkSmartPointer<vtkDoubleArray>::New();
+    colors->SetName(color_array_name);
+    colors->SetNumberOfValues(count);
+    const bool is_vector = source->GetNumberOfComponents() == 3;
+    double minimum = 0.0;
+    double maximum = 0.0;
+    for (vtkIdType id = 0; id < count; ++id)
+    {
+        double value = 0.0;
+        if (!is_vector)
+        {
+            value = source->GetComponent(id, 0);
+        }
+        else if (particles_coloring.component == ColorComponent::magnitude)
+        {
+            const double x = source->GetComponent(id, 0);
+            const double y = source->GetComponent(id, 1);
+            const double z = source->GetComponent(id, 2);
+            value = std::sqrt((x * x) + (y * y) + (z * z));
+        }
+        else
+        {
+            value = source->GetComponent(id, static_cast<int>(particles_coloring.component) -
+                                                 1); // x 0, y 1, z 2
+        }
+        colors->SetValue(id, value);
+        minimum = id == 0 ? value : std::min(minimum, value);
+        maximum = id == 0 ? value : std::max(maximum, value);
+    }
+    if (maximum <= minimum) // every particle has the same value: a small range around it
+    {
+        const double pad = std::max(std::abs(minimum) * 0.01, 1e-12);
+        minimum -= pad;
+        maximum += pad;
+    }
+    particles_cloud->GetPointData()->AddArray(colors); // replaces the one of an earlier coloring
+    particles_cloud->GetPointData()->SetActiveScalars(color_array_name);
+
+    if (particles_lookup_table == nullptr)
+    {
+        particles_lookup_table = vtkSmartPointer<vtkLookupTable>::New();
+        particles_lookup_table->SetHueRange(color_low_hue, color_high_hue);
+    }
+    particles_lookup_table->SetTableRange(minimum, maximum);
+    particles_lookup_table->Build();
+    particles_mapper->SetLookupTable(particles_lookup_table);
+    particles_mapper->SetScalarModeToUsePointData();
+    particles_mapper->SetColorModeToMapScalars();
+    particles_mapper->SetScalarRange(minimum, maximum);
+    particles_mapper->ScalarVisibilityOn();
+    particles_mapper->Modified();
+
+    // The color bar, horizontal, in the bottom left corner, with its numbers below it. Its
+    // label is a text of its own just above it: the title of vtkScalarBarActor shares the box of
+    // the numbers and covers them.
+    color_bar = vtkSmartPointer<vtkScalarBarActor>::New();
+    color_bar->SetLookupTable(particles_lookup_table);
+    color_bar->SetOrientationToHorizontal();
+    color_bar->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
+    color_bar->SetPosition(color_bar_position.at(0), color_bar_position.at(1));
+    color_bar->SetWidth(color_bar_size.at(0));
+    color_bar->SetHeight(color_bar_size.at(1));
+    color_bar->SetNumberOfLabels(5);
+    color_bar->SetLabelFormat("%.3g");
+    color_bar->SetTextPositionToPrecedeScalarBar(); // horizontal: the numbers below the bar
+    color_bar->UnconstrainedFontSizeOn();
+    vtkTextProperty *numbers = color_bar->GetLabelTextProperty();
+    numbers->SetColor(0.0, 0.0, 0.0);
+    numbers->SetFontSize(color_bar_font_size);
+    numbers->ShadowOff();
+    numbers->ItalicOff();
+    numbers->BoldOff();
+    renderer->AddActor2D(color_bar);
+
+    color_bar_title = vtkSmartPointer<vtkTextActor>::New();
+    color_bar_title->SetInput(coloring_label(particles_coloring).c_str());
+    color_bar_title->GetPositionCoordinate()->SetCoordinateSystemToNormalizedViewport();
+    color_bar_title->SetPosition(color_bar_position.at(0),
+                                 color_bar_position.at(1) + color_bar_size.at(1));
+    vtkTextProperty *title = color_bar_title->GetTextProperty();
+    title->SetColor(0.0, 0.0, 0.0);
+    title->SetFontSize(color_bar_font_size + 2);
+    title->BoldOn();
+    title->ShadowOff();
+    title->SetJustificationToLeft();
+    title->SetVerticalJustificationToBottom();
+    renderer->AddActor2D(color_bar_title);
 }
 
 void ParticlesPlaygroundPostProcessor::build_ruler()

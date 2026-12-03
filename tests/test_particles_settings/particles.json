@@ -2,7 +2,9 @@
     "project_name": "particles settings",
     "particles": {
         "visualization_settings": {
-            "opacity": 0.35
+            "opacity": 0.35,
+            "color_by": "PARTICLE_POSITIONS",
+            "color_component": "y"
         }
     }
 }

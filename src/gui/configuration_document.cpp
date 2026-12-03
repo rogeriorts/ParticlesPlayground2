@@ -192,6 +192,16 @@ void ConfigurationDocument::set_particles_opacity(Real opacity)
     modified = true;
 }
 
+void ConfigurationDocument::set_particles_coloring(const ParticleColoring &coloring)
+{
+    if (normalized(coloring) == configuration.get_particles_coloring())
+    {
+        return;
+    }
+    configuration.set_particles_coloring(coloring);
+    modified = true;
+}
+
 std::size_t ConfigurationDocument::add_volumetric_source()
 {
     const auto &boxes = configuration.get_box_regions();

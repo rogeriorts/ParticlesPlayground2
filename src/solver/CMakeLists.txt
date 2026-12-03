@@ -6,7 +6,6 @@ add_library(ppg_solver STATIC
   particle_initialization_helper.h
   particles_playground_solver.cpp
   particles_playground_solver.h
-  quantities.h
   quantities_manager.h
   volumetric_source_filling.cpp
   volumetric_source_filling.h

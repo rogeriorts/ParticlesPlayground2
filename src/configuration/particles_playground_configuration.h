@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <data/kernel_type.h>
 #include <data/material_definition.h>
+#include <data/particle_coloring.h>
 #include <data/particle_group_definition.h>
 #include <data/playground_smart_box_definition.h>
 #include <data/volumetric_source.h>
@@ -32,7 +33,8 @@
 //     velocity a finite number greater than 0,
 //   - the solver settings: the simulation time and the output interval are finite numbers
 //     greater than 0,
-//   - the opacity of the particles is a number from 0 to 1.
+//   - the opacity of the particles is a number from 0 to 1, and they are colored by a quantity
+//     saved on disk, or by none.
 // Methods that would break one of these rules throw std::runtime_error and change nothing.
 class ParticlesPlaygroundConfiguration
 {
@@ -196,6 +198,17 @@ class ParticlesPlaygroundConfiguration
     // Throws std::runtime_error if `opacity` is not a number from 0 to 1.
     void set_particles_opacity(Real opacity);
 
+    // What colors the particles: "color_by" (a quantity saved on disk, or "none" for one solid
+    // color) and "color_component" ("magnitude", "x", "y", "z"; used only by a vector quantity).
+    // Default: solid color.
+    [[nodiscard]] const ParticleColoring &get_particles_coloring() const
+    {
+        return particles_coloring;
+    }
+    // Keeps it normalized (a scalar quantity, or none, gets magnitude). Throws
+    // std::runtime_error if the quantity is not saved on disk.
+    void set_particles_coloring(const ParticleColoring &coloring);
+
     // --- materials -------------------------------------------------------------------
     // The fluid materials or the solid materials, in the order of the file.
     [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialType type) const;
@@ -286,4 +299,5 @@ class ParticlesPlaygroundConfiguration
     Real simulation_time{default_simulation_time};
     Real output_interval{default_output_interval};
     Real particles_opacity{default_particles_opacity};
+    ParticleColoring particles_coloring;
 };

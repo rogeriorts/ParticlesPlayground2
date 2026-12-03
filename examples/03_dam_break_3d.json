@@ -73,7 +73,9 @@
     },
     "particles": {
         "visualization_settings": {
-            "opacity": 1.0
+            "opacity": 1.0,
+            "color_by": "none",
+            "color_component": "magnitude"
         }
     }
 }

@@ -269,6 +269,22 @@ TEST_CASE("the opacity of the particles is an edit; a bad opacity is refused")
     CHECK(document.get_configuration().get_particles_opacity() == Catch::Approx(0.25));
 }
 
+TEST_CASE("the coloring of the particles is an edit")
+{
+    ConfigurationDocument document;
+    document.open(dam_break_file());
+    document.set_particles_coloring(document.get_configuration().get_particles_coloring());
+    CHECK(!document.is_modified());
+    // the same coloring written another way (a component for a scalar) is no change either
+    document.set_particles_coloring(ParticleColoring{std::nullopt, ColorComponent::x});
+    CHECK(!document.is_modified());
+
+    document.set_particles_coloring(
+        ParticleColoring{Quantity::particle_positions, ColorComponent::x});
+    CHECK(document.is_modified());
+    CHECK(document.get_configuration().get_particles_coloring().component == ColorComponent::x);
+}
+
 TEST_CASE("opening a file without its visualization settings adds them and marks a change")
 {
     ConfigurationDocument document;
