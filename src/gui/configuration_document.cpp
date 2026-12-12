@@ -1,5 +1,8 @@
 #include <gui/configuration_document.h>
 
+#include <solver/geometry_import.h>
+#include <solver/stl_file.h>
+
 #include <algorithm>
 #include <functional>
 #include <stdexcept>
@@ -596,6 +599,56 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
         });
 }
 
+namespace
+{
+// The largest edge of an STL file, none if it cannot be read (the window then says why)
+std::optional<Real> largest_edge_of(const std::filesystem::path &file)
+{
+    try
+    {
+        const Real largest = maximum_edge_length(read_stl_file(file));
+        return largest > 0 ? std::optional<Real>(largest) : std::nullopt;
+    }
+    catch (const std::runtime_error &)
+    {
+        return std::nullopt;
+    }
+}
+} // namespace
+
+void ConfigurationDocument::set_geometries_maximum_edge_size(
+    const std::vector<std::size_t> &geometries, Real value)
+{
+    edit_copy(
+        [&](ParticlesPlaygroundConfiguration &edited)
+        {
+            bool changed = false;
+            for (const std::size_t index : geometries)
+            {
+                GeometryDefinition geometry = edited.get_geometries().at(index);
+                if (geometry.get_maximum_edge_size() == value)
+                {
+                    continue;
+                }
+                geometry.set_maximum_edge_size(value); // throws if not greater than 0
+                const ImportedGeometry imported =
+                    import_geometry(geometry_file_path(geometry, get_folder()), value);
+                if (!imported.warning.empty())
+                {
+                    throw std::runtime_error(
+                        "geometry \"" + geometry.get_name() +
+                        "\": the maximum edge size cannot be larger than the largest edge of the "
+                        "file, " +
+                        std::to_string(imported.original_maximum_edge) +
+                        " m (triangles are never merged)");
+                }
+                edited.replace_geometry(index, std::move(geometry));
+                changed = true;
+            }
+            return changed;
+        });
+}
+
 std::string ConfigurationDocument::free_geometry_name(const std::string &base) const
 {
     std::string name = base;
@@ -612,6 +665,7 @@ std::size_t ConfigurationDocument::add_geometry(const std::filesystem::path &stl
     GeometryDefinition geometry;
     geometry.set_name(free_geometry_name(stem.empty() ? std::string("geometry") : stem));
     geometry.set_file(geometry_file_text(stl_path, get_folder()));
+    geometry.set_maximum_edge_size(largest_edge_of(geometry_file_path(geometry, get_folder())));
     configuration.add_geometry(std::move(geometry));
     modified = true;
     return configuration.get_geometries().size() - 1;
@@ -620,7 +674,8 @@ std::size_t ConfigurationDocument::add_geometry(const std::filesystem::path &stl
 void ConfigurationDocument::replace_geometry(std::size_t index, GeometryDefinition geometry)
 {
     const GeometryDefinition &current = configuration.get_geometries().at(index);
-    if (geometry.get_name() == current.get_name() && geometry.get_file() == current.get_file())
+    if (geometry.get_name() == current.get_name() && geometry.get_file() == current.get_file() &&
+        geometry.get_maximum_edge_size() == current.get_maximum_edge_size())
     {
         return; // nothing changed
     }
@@ -633,6 +688,7 @@ void ConfigurationDocument::set_geometry_file(std::size_t index,
 {
     GeometryDefinition geometry = configuration.get_geometries().at(index);
     geometry.set_file(geometry_file_text(stl_path, get_folder()));
+    geometry.set_maximum_edge_size(largest_edge_of(geometry_file_path(geometry, get_folder())));
     replace_geometry(index, std::move(geometry));
 }
 

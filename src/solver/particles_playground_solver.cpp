@@ -1,6 +1,7 @@
 #include <solver/particles_playground_solver.h>
 
 #include <kernels/particle_motion.h>
+#include <solver/geometry_import.h>
 #include <solver/neighbor_search.h>
 #include <solver/sph_density.h>
 #include <solver/timestep.h>
@@ -19,6 +20,7 @@ void ParticlesPlaygroundSolver::read_configuration_file(const std::filesystem::p
     // read_file throws before anything here is changed, so on error the solver keeps the state
     // it had before the call.
     set_configuration(ParticlesPlaygroundConfiguration::read_file(json_path));
+    geometry_folder = json_path.parent_path();
 }
 
 void ParticlesPlaygroundSolver::set_configuration(
@@ -89,6 +91,14 @@ void ParticlesPlaygroundSolver::initialize()
         throw std::logic_error("initialization: set the project folder first");
     }
     initialized = false;
+
+    // The geometries first: a wrong one stops the initialization before anything is written
+    const std::vector<std::string> geometry_errors = store_project_geometries(
+        configuration.get_geometries(), geometry_folder, io_manager.get_project_folder());
+    if (!geometry_errors.empty())
+    {
+        throw std::runtime_error(geometry_errors.front());
+    }
 
     // 1. the particles, on temporary arrays
     ParticleInitializationHelper helper;

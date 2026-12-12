@@ -1,7 +1,9 @@
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <postprocessor/particles_playground_post_processor.h>
 #include <string>
+#include <vtkMapper.h>
 #include <vtkProperty.h>
 
 // this include must be the last one
@@ -90,4 +92,29 @@ TEST_CASE("without geometries the view has no geometry actor")
     post_processor.set_configuration(empty);
     CHECK(post_processor.get_geometries().empty());
     CHECK(post_processor.get_geometry_actors().empty());
+}
+
+TEST_CASE("the view shows the triangles of the simulation, subdivided to the maximum edge size")
+{
+    ParticlesPlaygroundConfiguration configuration;
+    configuration.set_project_name("refined");
+    GeometryDefinition box = geometry("open box", "open_box.stl");
+    box.set_maximum_edge_size(1.0); // cuts the diagonal of each face
+    configuration.add_geometry(box);
+    ParticlesPlaygroundPostProcessor post_processor;
+    post_processor.set_geometry_folder(data_folder());
+    post_processor.set_configuration(configuration);
+
+    const GeometryView &view = post_processor.get_geometries().front();
+    CHECK(view.original_count == 10);
+    CHECK(view.original_maximum_edge == Approx(std::sqrt(2.0)));
+    CHECK(view.triangles.size() == 20);
+    CHECK(post_processor.get_geometry_actors().front()->GetMapper()->GetInput() != nullptr);
+
+    // a size changed afterwards is used, and one larger than the file is not
+    box.set_maximum_edge_size(3.0);
+    configuration.replace_geometry(0, box);
+    post_processor.set_configuration(configuration);
+    CHECK(post_processor.get_geometries().front().triangles.size() == 10);
+    CHECK(!post_processor.get_geometries().front().warning.empty());
 }

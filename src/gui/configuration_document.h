@@ -181,12 +181,18 @@ class ConfigurationDocument
     }
     // Adds a geometry of this STL file, named after it ("open_box", "open_box 2", ...), and
     // returns its index. The path is written relative to the folder of the configuration file
-    // when the file is inside it.
+    // when the file is inside it. Its maximum edge size is the largest edge of the file (none
+    // if the file cannot be read).
     std::size_t add_geometry(const std::filesystem::path &stl_path);
     // Does nothing if the geometry is the same as the current one.
     void replace_geometry(std::size_t index, GeometryDefinition geometry);
-    // Another STL file for a geometry, its path written as by add_geometry.
+    // Another STL file for a geometry, its path written as by add_geometry, and its largest
+    // edge as the maximum edge size.
     void set_geometry_file(std::size_t index, const std::filesystem::path &stl_path);
+    // The maximum edge size of each listed geometry (all or nothing). Throws
+    // std::runtime_error if it is not greater than 0, larger than the largest edge of a file
+    // (triangles are never merged), too small (too many triangles), or a file cannot be read.
+    void set_geometries_maximum_edge_size(const std::vector<std::size_t> &geometries, Real value);
     [[nodiscard]] std::string free_geometry_name(const std::string &base) const;
 
     // --- materials -------------------------------------------------------------------

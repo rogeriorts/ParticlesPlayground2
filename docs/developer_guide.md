@@ -855,6 +855,17 @@ is set again. `clear_particles()`, or quantities without positions, remove it.
 > ones, keeps each one's error in `get_geometries()`, and draws one actor per
 > geometry. Tests: `test_geometries.cpp`, `test_post_processor_geometries.cpp`.
 
+> **TODO (docs):** `solver/geometry_import.h`: `maximum_edge_length`,
+> `refine_triangles` (longest edge bisection: whether an edge is cut depends on
+> the edge only, so the mesh stays conforming; 1e-6 relative tolerance; at most
+> 2 000 000 triangles), `import_geometry` (read + refine, warning when the size
+> exceeds the file), `write_stl_file`, `store_project_geometries` (copy of the
+> file and binary simulation STL in `<project>/geometries/`; removes those of
+> removed geometries; keeps them when a source cannot be read). Called by the
+> window after geometry edits and Save, and by `initialize()`
+> (`set_geometry_folder` gives the folder of the configuration file). The post
+> processor draws the refined triangles; `ppg_gui_core` now links `ppg_solver`.
+
 **Coloring the particles.** `set_particles` also copies every enabled quantity
 saved on disk into a point array of the same `vtkPolyData`, named after the
 quantity (3 components for a `Real3`). `apply_particle_coloring()` (run by

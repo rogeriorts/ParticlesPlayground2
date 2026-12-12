@@ -54,6 +54,13 @@ class ParticlesPlaygroundSolver
     // files it wrote stay).
     void set_configuration(const ParticlesPlaygroundConfiguration &new_configuration);
 
+    // The folder the relative STL paths of the geometries are taken from: the folder of the
+    // configuration file (read_configuration_file sets it).
+    void set_geometry_folder(std::filesystem::path folder)
+    {
+        geometry_folder = std::move(folder);
+    }
+
     // Name of the project, read from the "project_name" key of the configuration file.
     [[nodiscard]] const std::string &get_project_name() const
     {
@@ -97,6 +104,9 @@ class ParticlesPlaygroundSolver
     //      from its seed point to the faces of its box region),
     //   2. PARTICLE_DATA gets the number of particles, and each array is copied into its
     //      quantity (PARTICLE_POSITIONS, PARTICLE_SIZES, PARTICLE_GROUP_IDS) on the CPU,
+    //   (before them, the original and the simulation geometry of every geometry are stored in
+    //   the project folder, store_project_geometries; a geometry that cannot be imported is a
+    //   std::runtime_error)
     //   3. the neighbors are searched (on the CPU) for NUMBER_OF_NEIGHBORS, and the density
     //      of the particles calculated from them (PARTICLE_CALCULATED_DENSITIES), and
     //   4. they are written as the output of time zero: write_output(0) gives
@@ -176,6 +186,7 @@ class ParticlesPlaygroundSolver
     PlaygroundIOManager io_manager;
     std::vector<Real> timeset;
     bool initialized{false};
+    std::filesystem::path geometry_folder;
     std::string project_name;
     std::vector<PlaygroundSmartBoxDefinition> box_regions;
     PlaygroundSmartBoxDefinition domain;

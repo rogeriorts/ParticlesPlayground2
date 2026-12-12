@@ -14,7 +14,8 @@ add_library(ppg_gui_core STATIC
   session_log.h
 )
 target_include_directories(ppg_gui_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(ppg_gui_core PUBLIC ppg_configuration)
+# ppg_solver: reading the STL files of the geometries
+target_link_libraries(ppg_gui_core PUBLIC ppg_configuration ppg_solver)
 
 # The Qt application: ppg_gui [configuration_file.json]
 add_executable(ppg_gui WIN32

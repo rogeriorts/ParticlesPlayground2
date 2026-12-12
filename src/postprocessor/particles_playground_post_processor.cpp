@@ -2,7 +2,7 @@
 
 #include <postprocessor/box_geometry.h>
 #include <postprocessor/ruler_geometry.h>
-#include <solver/stl_file.h>
+#include <solver/geometry_import.h>
 
 #include <algorithm>
 #include <cmath>
@@ -720,22 +720,33 @@ void ParticlesPlaygroundPostProcessor::load_geometries(
         GeometryView view;
         view.name = definition.get_name();
         view.path = geometry_file_path(definition, geometry_folder);
-        std::error_code no_time; // a missing file has no time: read_stl_file says why
+        view.maximum_edge_size = definition.get_maximum_edge_size();
+        std::error_code no_time; // a missing file has no time: the import says why
         view.read_at = std::filesystem::last_write_time(view.path, no_time);
         const auto known =
-            std::find_if(geometries.begin(), geometries.end(), [&view](const GeometryView &other)
-                         { return other.path == view.path && other.read_at == view.read_at; });
+            std::find_if(geometries.begin(), geometries.end(),
+                         [&view](const GeometryView &other)
+                         {
+                             return other.path == view.path && other.read_at == view.read_at &&
+                                    other.maximum_edge_size == view.maximum_edge_size;
+                         });
         if (!no_time && known != geometries.end() && known->error.empty())
         {
-            view.triangles = known->triangles;
+            const std::string name = view.name; // the same file under another name
+            view = *known;
+            view.name = name;
         }
         else
         {
             try
             {
-                view.triangles = read_stl_file(view.path);
+                ImportedGeometry imported = import_geometry(view.path, view.maximum_edge_size);
+                view.triangles = std::move(imported.triangles);
+                view.original_count = imported.original_count;
+                view.original_maximum_edge = imported.original_maximum_edge;
+                view.warning = std::move(imported.warning);
             }
-            catch (const std::runtime_error &error)
+            catch (const std::exception &error)
             {
                 view.error = error.what();
             }

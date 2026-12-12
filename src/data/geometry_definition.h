@@ -1,6 +1,10 @@
 #pragma once
 
+#include <cmath>
+#include <data/math_operations.h>
 #include <filesystem>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -29,9 +33,25 @@ class GeometryDefinition
         return file;
     }
 
+    // The longest edge the triangles of the simulation can have, in m, > 0. Without one, the
+    // largest edge of the file: the triangles are those of the file.
+    void set_maximum_edge_size(std::optional<Real> value)
+    {
+        if (value.has_value() && (!(*value > 0) || !std::isfinite(*value)))
+        {
+            throw std::runtime_error("\"maximum_edge_size\" must be greater than 0 (m)");
+        }
+        maximum_edge_size = value;
+    }
+    [[nodiscard]] std::optional<Real> get_maximum_edge_size() const
+    {
+        return maximum_edge_size;
+    }
+
   private:
     std::string name;
     std::string file;
+    std::optional<Real> maximum_edge_size;
 };
 
 // The path of the STL file of a geometry: the one written, or, when it is relative, taken from

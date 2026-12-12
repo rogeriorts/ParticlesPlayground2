@@ -44,8 +44,12 @@ struct GeometryView
 {
     std::string name;
     std::filesystem::path path;
-    std::vector<Triangle> triangles;         // none when the file could not be read
-    std::string error;                       // why it could not be read, empty otherwise
+    std::optional<Real> maximum_edge_size;   // of the configuration
+    std::vector<Triangle> triangles;         // of the simulation; none if it failed
+    std::size_t original_count{0};           // triangles of the file
+    Real original_maximum_edge{0};           // m
+    std::string warning;                     // a maximum edge size that could not be used
+    std::string error;                       // why there are no triangles, empty otherwise
     std::filesystem::file_time_type read_at; // the file time when it was read
 };
 
@@ -54,7 +58,7 @@ struct GeometryView
 // ruler with the x, y and z coordinates along its edges from the lower corner. The camera starts
 // with every box in view. One box can be highlighted (the box selected in the user interface).
 // The geometries (STL files) are drawn as translucent gray surfaces with the edges of their
-// triangles.
+// triangles: the triangles of the simulation (subdivided to the maximum edge size).
 // Particles (the quantities of an output, e.g. read back from output0.h5) are drawn as spheres
 // of their size.
 class ParticlesPlaygroundPostProcessor
@@ -77,8 +81,8 @@ class ParticlesPlaygroundPostProcessor
     // highlight_color when highlighted)
     static constexpr std::array<double, 3> geometry_color{0.6, 0.63, 0.68};
     static constexpr double geometry_opacity = 0.5;
-    static constexpr float geometry_edge_width = 2.0F;
-    static constexpr float geometry_highlight_width = 4.0F;
+    static constexpr float geometry_edge_width = 1.0F;
+    static constexpr float geometry_highlight_width = 2.0F;
     // Diameter of the particles of an output without PARTICLE_SIZES, in m
     static constexpr double default_particle_diameter = 0.01;
     // The colors of a quantity: from blue (smallest value) to red (largest), as hues of HSV

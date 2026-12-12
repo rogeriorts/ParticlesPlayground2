@@ -827,6 +827,19 @@ inside it) can be left out:
 > Save As to another folder rewrites the relative paths. Example:
 > `examples/05_open_box.json`.
 
+> **TODO (docs):** new optional geometry key `maximum_edge_size` (m, greater
+> than 0): the longest edge of the triangles of the simulation. Longer edges are
+> subdivided. At most the largest edge of the STL file (the default, also when
+> the key is absent): triangles are never merged; the window refuses a larger
+> value, and a larger one written by hand is reported and not used. In the
+> window: **Maximum edge size (m)** on the geometry page (several geometries
+> can be set together), filled with the file's largest edge when a file is
+> added or changed; the page shows the triangles of the file and of the
+> simulation. The 3D view draws the simulation triangles. The project folder
+> gets `geometries/<name>_original.stl` and `<name>_simulation.stl`, written
+> when a geometry is added or changed, on Save and by Initialize Simulation
+> (which fails if a geometry cannot be read).
+
 ### `solver`
 
 | | |

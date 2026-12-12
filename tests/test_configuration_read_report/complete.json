@@ -29,7 +29,7 @@
         }
     ],
     "geometries": [
-        { "name": "open box", "file": "open_box.stl" }
+        { "name": "open box", "file": "open_box.stl", "maximum_edge_size": 0.5 }
     ],
     "materials": {
         "fluid_materials": [

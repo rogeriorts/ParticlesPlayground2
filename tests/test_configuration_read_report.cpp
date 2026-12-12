@@ -80,6 +80,7 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "geometries",
                                            "[0] open box",
                                            "file",
+                                           "maximum_edge_size",
                                            "materials",
                                            "fluid_materials",
                                            "[0] water",
@@ -116,9 +117,9 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "opacity",
                                            "color_by",
                                            "color_component"});
-    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 2, 0, 1, 2, 3,
-                                     3, 1, 2, 3, 0, 1, 2, 2, 2, 0, 1, 2, 3, 3, 3, 2,
-                                     3, 3, 3, 0, 1, 1, 2, 0, 1, 1, 1, 0, 1, 2, 2, 2});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 2, 2, 0, 1, 2, 3,
+                                     3, 1, 2, 3, 0, 1, 2, 2, 2, 0, 1, 2, 3, 3, 3, 2, 3,
+                                     3, 3, 0, 1, 1, 2, 0, 1, 1, 1, 0, 1, 2, 2, 2});
 
     // the top-level keys come in the fixed order, the order of the project tree
     std::vector<std::string> top_level;
@@ -142,21 +143,22 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
           "center (1, 0.1, 0.2), dimensions (0.1, 0.2, 0.1)");
     CHECK(find_key(report, "ruler_divisions")->detail == "10");
     CHECK(find_key(report, "geometries")->detail == "1 geometry");
+    CHECK(find_key(report, "maximum_edge_size")->detail == "0.5 m");
     CHECK(find_key(report, "file")->detail == "\"open_box.stl\"");
     CHECK(find_key(report, "volumetric_sources")->detail == "2 volumetric sources");
-    CHECK(report.keys.at(15).detail == "1000 kg/m3");
-    CHECK(report.keys.at(16).detail == "0.001 Pa s");
-    CHECK(report.keys.at(19).detail == "7850 kg/m3");
-    CHECK(report.keys.at(22).detail == "0.01 m");
-    CHECK(report.keys.at(23).detail == "1.3 (smoothing length 0.013 m)");
-    CHECK(report.keys.at(24).detail == "\"water\" (fluid)");
-    CHECK(report.keys.at(28).detail == "\"water particles\"");
-    CHECK(report.keys.at(29).detail == "\"water column\"");
-    CHECK(report.keys.at(30).detail == "center of the box region (0.2, 0.3, 0.2)");
-    CHECK(report.keys.at(32).detail == "\"water particles\"");
-    CHECK(report.keys.at(33).detail == "\"tank\"");
-    CHECK(report.keys.at(34).detail == "custom point (1.2, 0.4, 0.2)");
-    CHECK(report.keys.at(36).detail == "\"tank\""); // the box region of the domain
+    CHECK(report.keys.at(16).detail == "1000 kg/m3");
+    CHECK(report.keys.at(17).detail == "0.001 Pa s");
+    CHECK(report.keys.at(20).detail == "7850 kg/m3");
+    CHECK(report.keys.at(23).detail == "0.01 m");
+    CHECK(report.keys.at(24).detail == "1.3 (smoothing length 0.013 m)");
+    CHECK(report.keys.at(25).detail == "\"water\" (fluid)");
+    CHECK(report.keys.at(29).detail == "\"water particles\"");
+    CHECK(report.keys.at(30).detail == "\"water column\"");
+    CHECK(report.keys.at(31).detail == "center of the box region (0.2, 0.3, 0.2)");
+    CHECK(report.keys.at(33).detail == "\"water particles\"");
+    CHECK(report.keys.at(34).detail == "\"tank\"");
+    CHECK(report.keys.at(35).detail == "custom point (1.2, 0.4, 0.2)");
+    CHECK(report.keys.at(37).detail == "\"tank\""); // the box region of the domain
     CHECK(find_key(report, "simulation_time")->detail == "2.5 s");
     CHECK(find_key(report, "output_interval")->detail == "0.05 s");
     CHECK(find_key(report, "run_mode")->detail == "\"gpu\"");

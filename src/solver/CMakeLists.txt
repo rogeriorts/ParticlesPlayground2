@@ -1,4 +1,6 @@
 add_library(ppg_solver STATIC
+  geometry_import.cpp
+  geometry_import.h
   io_manager.cpp
   io_manager.h
   memory_manager.cpp

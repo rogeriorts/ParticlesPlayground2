@@ -1,5 +1,7 @@
 #include <gui/main_window.h>
 
+#include <solver/geometry_import.h>
+
 #include <QAction>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -871,6 +873,12 @@ QWidget *MainWindow::build_geometry_page()
     file_row->addWidget(geometry_browse_button);
     form->addRow(tr("STL file"), file_row);
 
+    geometry_edge_size_edit = make_number_field(
+        tr("maximum_edge_size in the configuration file: the longest edge the triangles of the "
+           "simulation can have, in m. Longer edges are subdivided; at most the largest edge of "
+           "the STL file (triangles are never merged)"));
+    form->addRow(tr("Maximum edge size (m)"), geometry_edge_size_edit);
+
     geometry_information = new QLabel();
     geometry_information->setWordWrap(true);
     form->addRow(geometry_information);
@@ -880,6 +888,8 @@ QWidget *MainWindow::build_geometry_page()
     connect(geometry_file_edit, &QLineEdit::editingFinished, this,
             &MainWindow::on_geometry_file_edited);
     connect(geometry_browse_button, &QPushButton::clicked, this, &MainWindow::on_geometry_browse);
+    connect(geometry_edge_size_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_geometry_edge_size_edited);
     return make_page(this, form, nullptr);
 }
 
@@ -984,6 +994,7 @@ bool MainWindow::save()
                              to_qstring(error.what()));
         return false;
     }
+    store_geometries();
     update_title();
     show_status(tr("Saved %1").arg(to_qstring(document.get_file_path())));
     session_log.event("Saved " + document.get_file_path().string());
@@ -1019,6 +1030,7 @@ bool MainWindow::save_as()
     }
     // the STL paths are written for the new folder
     refresh(CameraUpdate::keep, lead_selection());
+    store_geometries();
     show_status(tr("Saved %1").arg(path));
     session_log.event("Saved as " + document.get_file_path().string());
     return true;
@@ -1316,12 +1328,32 @@ void MainWindow::refresh_geometry_page(const std::vector<std::size_t> &geometrie
     geometry_information->setStyleSheet(QString());
     geometry_information->clear();
     const auto &views = post_processor->get_geometries();
+    // The size of each geometry: without one in the configuration, the largest edge of its file
+    std::vector<Real> sizes;
+    for (const std::size_t index : geometries)
+    {
+        if (index < views.size())
+        {
+            const GeometryView &shown = views[index];
+            sizes.push_back(shown.maximum_edge_size.value_or(shown.original_maximum_edge));
+        }
+    }
+    show_numbers(geometry_edge_size_edit, sizes);
     if (one && lead < views.size())
     {
         const GeometryView &shown = views[lead];
         if (shown.error.empty())
         {
-            geometry_information->setText(tr("%1 triangles").arg(shown.triangles.size()));
+            QString text = tr("STL file: %1 triangles, largest edge %2 m\nSimulation: %3 triangles")
+                               .arg(shown.original_count)
+                               .arg(shown.original_maximum_edge, 0, 'g', 12)
+                               .arg(shown.triangles.size());
+            if (!shown.warning.empty())
+            {
+                geometry_information->setStyleSheet(QStringLiteral("color: red"));
+                text += QStringLiteral("\n") + to_qstring(shown.warning);
+            }
+            geometry_information->setText(text);
         }
         else
         {
@@ -1336,10 +1368,17 @@ void MainWindow::report_geometries()
     std::vector<std::string> lines;
     for (const GeometryView &shown : post_processor->get_geometries())
     {
-        const std::string what = shown.error.empty()
-                                     ? std::to_string(shown.triangles.size()) + " triangles from " +
-                                           shown.path.u8string()
-                                     : shown.error;
+        std::string what = shown.error;
+        if (shown.error.empty())
+        {
+            what = std::to_string(shown.original_count) + " triangles from " +
+                   shown.path.u8string() + ", " + std::to_string(shown.triangles.size()) +
+                   " in the simulation";
+            if (!shown.warning.empty())
+            {
+                what += " (" + shown.warning + ")";
+            }
+        }
         lines.push_back("Geometry \"" + shown.name + "\": " + what);
     }
     // Only what is new, so editing other things does not repeat them
@@ -2178,6 +2217,7 @@ bool MainWindow::initialize_simulation()
         // them in its quantities manager and writes them as the output of time zero
         ParticlesPlaygroundSolver solver;
         solver.set_configuration(configuration);
+        solver.set_geometry_folder(document.get_folder());
         solver.set_project_folder(project_folder);
         solver.initialize();
         const std::size_t created = solver.get_number_of_particles();
@@ -2356,6 +2396,10 @@ void MainWindow::on_delete_selected()
         [this, &boxes, &sources, &fluids, &solids, &groups, &geometries, &next]
         {
             document.remove_items(boxes, sources, fluids, solids, groups, geometries);
+            if (!geometries.empty())
+            {
+                store_geometries();
+            }
             return next;
         });
 }
@@ -2373,6 +2417,53 @@ void MainWindow::on_add_particle_group()
     try_edit([this]
              { return TreeSelection{TreeNode::particle_group, document.add_particle_group()}; });
     groups_item->setExpanded(true); // show the new group
+}
+
+void MainWindow::store_geometries()
+{
+    if (!document.has_file())
+    {
+        return; // no project folder yet: stored when the configuration is saved
+    }
+    try
+    {
+        for (const std::string &error :
+             store_project_geometries(document.get_configuration().get_geometries(),
+                                      document.get_folder(), project_folder()))
+        {
+            session_log.event("Not stored in the project folder: " + error);
+        }
+    }
+    catch (const std::exception &error)
+    {
+        session_log.event(std::string("Could not store the geometries: ") + error.what());
+        show_error(tr("Could not store the geometries: %1").arg(to_qstring(error.what())));
+    }
+}
+
+void MainWindow::on_geometry_edge_size_edited()
+{
+    const TreeSelection selection = lead_selection();
+    if (refreshing || selection.node != TreeNode::geometry ||
+        !geometry_edge_size_edit->isModified())
+    {
+        return;
+    }
+    bool ok = false;
+    const double value = QLocale::c().toDouble(geometry_edge_size_edit->text(), &ok);
+    if (!ok)
+    {
+        return; // empty, or not a number yet: nothing to apply
+    }
+    const std::vector<std::size_t> geometries = selected_indices(TreeNode::geometry);
+    try_edit(
+        [this, &selection, &geometries, value]
+        {
+            document.set_geometries_maximum_edge_size(geometries, static_cast<Real>(value));
+            store_geometries();
+            return selection;
+        },
+        true);
 }
 
 void MainWindow::on_add_geometry()
@@ -2393,6 +2484,7 @@ void MainWindow::on_add_geometry()
     }
     if (!files.isEmpty())
     {
+        store_geometries();
         geometries_item->setExpanded(true); // show the new geometries
         post_processor->reset_camera();     // a new geometry may be anywhere
         view->renderWindow()->Render();
@@ -2412,6 +2504,7 @@ void MainWindow::on_geometry_name_edited()
         [this, &selection, &geometry]
         {
             document.replace_geometry(selection.index, geometry);
+            store_geometries();
             return selection;
         });
 }
@@ -2423,12 +2516,20 @@ void MainWindow::on_geometry_file_edited()
     {
         return;
     }
-    GeometryDefinition geometry = document.get_configuration().get_geometries().at(selection.index);
-    geometry.set_file(geometry_file_edit->text().toStdString());
+    // the file as typed, relative to the folder of the configuration file
+    GeometryDefinition typed;
+    typed.set_file(geometry_file_edit->text().toStdString());
+    if (typed.get_file().empty())
+    {
+        refresh_settings_editor(); // a geometry always has a file
+        return;
+    }
+    const std::filesystem::path file = geometry_file_path(typed, document.get_folder());
     try_edit(
-        [this, &selection, &geometry]
+        [this, &selection, &file]
         {
-            document.replace_geometry(selection.index, geometry);
+            document.set_geometry_file(selection.index, file);
+            store_geometries();
             return selection;
         });
 }
@@ -2455,6 +2556,7 @@ void MainWindow::on_geometry_browse()
         {
             document.set_geometry_file(selection.index,
                                        to_path(QFileInfo(file).absoluteFilePath()));
+            store_geometries();
             return selection;
         });
 }

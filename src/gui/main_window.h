@@ -241,6 +241,10 @@ class MainWindow : public QMainWindow
     // The STL file typed in its field, or chosen with Browse
     void on_geometry_file_edited();
     void on_geometry_browse();
+    void on_geometry_edge_size_edited();
+    // Writes the original and the simulation geometries into the project folder (when the
+    // document has a file)
+    void store_geometries();
     void on_group_name_edited();
     void on_group_property_edited(ParticleGroupProperty property, QLineEdit *field);
     void on_group_material_chosen(int combo_index);
@@ -375,6 +379,7 @@ class MainWindow : public QMainWindow
     QLineEdit *geometry_name_edit{nullptr};
     QLineEdit *geometry_file_edit{nullptr};
     QPushButton *geometry_browse_button{nullptr};
+    QLineEdit *geometry_edge_size_edit{nullptr};
     QLabel *geometry_information{nullptr};        // its triangles, or why the file cannot be read
     std::vector<std::string> reported_geometries; // the last lines of report_geometries()
 

@@ -10,7 +10,8 @@
     "geometries": [
         {
             "name": "open box",
-            "file": "open_box.stl"
+            "file": "open_box.stl",
+            "maximum_edge_size": 0.1
         }
     ],
     "domain": {

@@ -27,6 +27,7 @@ constexpr const char *key_lower_limit = "lower_limit";
 constexpr const char *key_upper_limit = "upper_limit";
 constexpr const char *key_geometries = "geometries";
 constexpr const char *key_file = "file";
+constexpr const char *key_maximum_edge_size = "maximum_edge_size";
 constexpr const char *key_domain = "domain";
 constexpr const char *key_box_region = "box_region";
 // Project standard: inside an option, the settings that only change the 3D view are grouped
@@ -302,7 +303,8 @@ ordered_json write_material(const MaterialDefinition &material)
     return j;
 }
 
-// A geometry: { "name": ..., "file": "<path of an STL file>" }.
+// A geometry: { "name": ..., "file": "<path of an STL file>", "maximum_edge_size": ... }, the
+// last one optional.
 GeometryDefinition read_geometry(const json &j)
 {
     if (!j.is_object())
@@ -323,6 +325,10 @@ GeometryDefinition read_geometry(const json &j)
     }
     geometry.set_name(j.at(key_name).get<std::string>());
     geometry.set_file(j.at(key_file).get<std::string>());
+    if (j.contains(key_maximum_edge_size))
+    {
+        geometry.set_maximum_edge_size(read_number(j, key_maximum_edge_size));
+    }
     return geometry;
 }
 
@@ -802,6 +808,14 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
                     key_file,
                     KeyStatus::found,
                     "\"" + configuration.get_geometries().back().get_file() + "\"",
+                });
+                const auto edge = configuration.get_geometries().back().get_maximum_edge_size();
+                report.keys.push_back({
+                    2,
+                    key_maximum_edge_size,
+                    edge.has_value() ? KeyStatus::found : KeyStatus::not_in_file,
+                    edge.has_value() ? describe_number(*edge) + " m"
+                                     : std::string("optional: the largest edge of the file"),
                 });
             }
         }
@@ -1377,6 +1391,10 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
             ordered_json item;
             item[key_name] = geometry.get_name();
             item[key_file] = geometry.get_file();
+            if (geometry.get_maximum_edge_size().has_value())
+            {
+                item[key_maximum_edge_size] = *geometry.get_maximum_edge_size();
+            }
             list.push_back(std::move(item));
         }
         options.emplace_back(key_geometries, std::move(list));
@@ -2047,6 +2065,7 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_box_region,
         key_geometries,
         key_file,
+        key_maximum_edge_size,
         key_visualization_settings,
         key_ruler_divisions,
         key_sources,
