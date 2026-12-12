@@ -1,6 +1,6 @@
 # Last documented commit
 
-3e3d44317d1ffa1f118eab43febfa0cbedaafded
+970caeb5b59dbd26a0453f184ed3a5ba01c92973
 
 `docs/user_manual.md`, `docs/developer_guide.md` and the pictures in
 `docs/images/` describe the code as of this commit, except where a

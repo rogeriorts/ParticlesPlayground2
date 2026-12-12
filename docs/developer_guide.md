@@ -56,7 +56,7 @@ ParticlesPlayground2/
 ├── .clang-format         formatting rules
 ├── src/
 │   ├── gpu_check.cu      toolchain smoke test (runs a tiny kernel)
-│   ├── data/             basic types (Real / Real3, PlaygroundSmartBoxDefinition) and quantities.h
+│   ├── data/             basic types (Real3, boxes, triangles, geometries...) and quantities.h
 │   ├── configuration/    the configuration file in memory: read, edit, write (ppg_configuration)
 │   ├── kernels/          the steps that run on the CPU and the GPU (ppg_kernels)
 │   ├── solver/           the solver library (ppg_solver)
@@ -197,8 +197,10 @@ one row per quantity, in the order of the enum (a `static_assert` checks it),
 with the names of the original (they are also the group and dataset names of
 the files). The scopes are `PARTICLE_DATA` (one entry per particle),
 `GRID_DATA` (per cell of the neighbor search grid), `PARTICLE_NEIGHBORS_DATA`
-(per pair of neighbors, with room for at least all of them) and
-`PARTICLE_GROUP_DATA` (per particle group, in the order of `particle_groups`).
+(per pair of neighbors, with room for at least all of them),
+`PARTICLE_GROUP_DATA` (per particle group, in the order of `particle_groups`),
+`TRIANGLE_DATA` (per triangle of the geometries) and `VERTEX_DATA` (per vertex
+of those triangles).
 
 | Quantity | Type | Scope | Saved | Meaning |
 |---|---|---|---|---|
@@ -219,6 +221,10 @@ the files). The scopes are `PARTICLE_DATA` (one entry per particle),
 | `PARTICLE_NEIGHBORS` | `NeighborsPair` | pairs | no | `home_id`, `near_id` (`data/neighbors_pair.h`) |
 | `PARTICLE_GROUP_SMOOTHING_LENGTHS` | `Real` | group | no | m, kernel factor × size |
 | `PARTICLE_GROUP_MASSES` | `Real` | group | no | kg, material density × size³ |
+| `TRIANGLES` | `int3` | triangle | yes | the ids of its three vertices |
+| `VERTEX_COORDINATES` | `Real3` | vertex | yes | m |
+
+Only saved quantities of the particles can color them (`can_color_particles`).
 
 `index_of(quantity)` is both its record number and its index in the data bag.
 To add a quantity: add it to `Quantity`, give it its row, and enable it where
@@ -273,7 +279,8 @@ index)` writes `output<index>.h5`: per scope a group (`PARTICLE_DATA`), per
 enabled quantity saved on disk a dataset of its type (`Real3` as the compound
 `x`, `y`, `z` of the original's `get_real3_hdf5_type`; `int16` as
 `NATIVE_INT16`; `int32` as `NATIVE_INT32`; `NeighborsPair` as a compound
-`home_id`, `near_id`; `bool` as `NATIVE_INT8`, 0 or 1, since HDF5 has no bool: signed
+`home_id`, `near_id`; `int3` as a compound `x`, `y`, `z`; `bool` as
+`NATIVE_INT8`, 0 or 1, since HDF5 has no bool: signed
 so that any integer dataset of another program converts to a byte that is 0
 only for 0, and the bytes read are then made 0 or 1, the only valid `bool`
 values), from the CPU copy (a quantity only on the GPU is refused: copy
@@ -299,7 +306,12 @@ original's `start_simulation`:
    `{ time of output 0 }`, so outputs 1, 2, ... of an earlier run are replaced.
 2. **GPU.** In `RunMode::gpu` every enabled quantity is copied to the device
    (`copy_quantity_to_gpu`); the steps get the GPU data bag.
-3. **Loop**, while the time is below `simulation_time`:
+3. **Checks and work arrays, once.** `check_and_prepare_simulation(run_mode)`
+   calls `prepare_neighbor_search` and `prepare_particle_densities`: they check
+   their input quantities (`std::logic_error`) and limits, and make their arrays.
+   The steps that run at each output do not check again; a new step adds its
+   `prepare_...` here.
+4. **Loop**, while the time is below `simulation_time`:
    - `calculate_timestep(configuration, largest speed, |gravity|)`
      (`solver/timestep.h`: the CFL, viscous and acceleration criteria of the
      original, over every pair of groups with a fluid), then shortened to land
@@ -320,7 +332,7 @@ original's `start_simulation`:
      CPU (`copy_quantity_to_cpu`), then `write_output(time)` (the same routine as
      the initialization: `output<n>.h5` and the whole `timeset.h5`), then
      `on_output(progress)`, which can return false to stop.
-4. In GPU mode the quantities come back to the CPU at the end, so
+5. In GPU mode the quantities come back to the CPU at the end, so
    `get_quantities()` shows the end state on the CPU.
 
 It returns a `SimulationSummary` (steps, outputs written, final time, stopped).
@@ -354,47 +366,48 @@ two compared; outputs at exact multiples; v = g t; stopping; errors).
 
 ### The neighbor search
 
-`search_particle_neighbors(quantities, run_mode, kernel_type)`
-(`solver/neighbor_search.h`, steps in `kernels/neighbor_search.h/.cu`) is based
-on the original's `neighbors_search_sph`. There is one list of neighbors (no
-boundary or solid particles yet). Two active particles of smoothing lengths h1
-and h2 are neighbors when strictly closer than (h1 + h2) / 2 ×
-`support_radius_factor(kernel)` (Wendland 2, quintic 3). Removed particles have
-no neighbors and are nobody's neighbor.
+One grid search serves the SPH particles and the vertices of the triangles,
+based on the original's `neighbors_search_sph`. Its steps
+(`kernels/neighbor_search.h/.cu`) work on plain arrays (`GridArrays`: cell of
+each item, items sorted by cell, count and first place of each cell) and are
+templates over a **rule**, passed by value, that says what is searched:
+`takes_part(i)`, `position(i)`, `search_distance(i)`, `is_home(i, j)` (which of
+the two stores the pair; asked first, it is cheap) and
+`is_close(i, j, squared_distance)`.
 
-1. **Grid** around the active particles (`launch_active_particles_bounds`,
-   `make_neighbor_grid`): cubic cells of the largest reach, enlarged when there
-   would be more than max(4096, 4 × particles) of them (particles far apart
-   without a domain). The original's grid covered the domain, which is optional
-   here.
-2. **Particles sorted by cell** with a counting sort: count per cell, exclusive
-   scan into `GRID_CELL_FIRST_PARTICLE`, place each particle in
-   `GRID_TO_PARTICLE_MAPPER` with an atomic cursor. This replaces the original's
-   dense mapper with a maximum of particles per cell.
-3. **Pairs:** each particle counts the pairs it is home of, an exclusive scan
-   gives `INDEX_OF_FIRST_PARTICLE_NEIGHBOR` and the total, the pair scope grows
-   if needed, then the pairs are stored in `PARTICLE_NEIGHBORS`. Each pair is
-   stored once; its home is the particle of larger smoothing length, or of lower
-   index when they are the same within 0.1% (as the original).
-4. **`NUMBER_OF_NEIGHBORS`**: 1 for both particles of every pair.
+| Rule | Items | Neighbors | Home of a pair |
+|---|---|---|---|
+| `ParticleNeighborRule` | active particles | strictly closer than (h1 + h2) / 2 × `support_radius_factor(kernel)` (Wendland 2, quintic 3) | larger smoothing length, or lower index within 0.1% (as the original) |
+| `PointDistanceRule` | points | not farther than a radius | lower index |
 
-The grid and pair scopes only grow. It returns a `NeighborSearchSummary`
-(pairs, active particles, grid). Tests: `tests/test_neighbor_search.cpp` (the
-same pairs as comparing every one, on CPU and GPU; 80 neighbors in a lattice).
+1. **Grid** (`make_neighbor_grid`, `solver/neighbor_grid.h`): cubic cells of
+   the largest reach around the items, enlarged when there would be more than
+   max(4096, 4 × items) of them.
+2. **Items sorted by cell** with a counting sort: count per cell, exclusive
+   scan for where each cell starts, each item placed with an atomic cursor. This
+   replaces the original's dense mapper with a maximum of items per cell.
+3. **Pairs:** each item counts the pairs it is home of, an exclusive scan gives
+   where its pairs start and the total, then they are stored.
 
-> **TODO (docs):** the steps that run during a simulation no longer check their
-> quantities. `prepare_neighbor_search` and `prepare_particle_densities` check
-> the inputs and make the work arrays once; the solver calls both from
-> `check_and_prepare_simulation(run_mode)`, at the start of `start_simulation`
-> and in `initialize()`. Only what depends on the particles stays in the steps
-> (growing the grid and pair scopes). A new step adds its `prepare_...` there.
+**The particles** (`search_particle_neighbors(quantities, run_mode,
+kernel_type)`, `solver/neighbor_search.h`): the arrays are quantities, made by
+`prepare_neighbor_search` before the first search; the grid and pair scopes
+only grow. After the pairs, `NUMBER_OF_NEIGHBORS` gets 1 for both particles of
+each. There is one list of neighbors (no boundary or solid particles yet).
+Tests: `tests/test_neighbor_search.cpp` (the same pairs as comparing every one,
+on CPU and GPU).
+
+**The vertices** (`search_points_within(points, radius)`,
+`solver/vertex_search.h`): the same steps with `PointDistanceRule`, on the CPU
+and on arrays of its own.
 
 ### The density
 
 `calculate_particle_densities(quantities, run_mode, kernel_type,
 number_of_pairs)` (`solver/sph_density.h`, steps in `kernels/sph_density.h/.cu`)
 is based on the original's `launch_calculate_sph_kernel_sum_step` and
-`launch_calculate_density_massoud`, on the pairs of the last search:
+`launch_calculate_density_massoud`, on the pairs of the last search (its
+quantities are checked and made by `prepare_particle_densities`):
 
 1. `SPH_KERNEL_SUM` = W(0, h) of each active particle, 0 if removed;
 2. for every pair, += W(r, (h1 + h2) / 2) for both particles;
@@ -417,9 +430,41 @@ before every output, not yet at every step. Tests: `tests/test_sph_density.cpp`
 (the kernels integrate to 1; the densities of a brute force sum; about
 1000 kg/m³ inside a lattice of water).
 
+### Geometries: triangles from STL files
+
+A `GeometryDefinition` (`data/geometry_definition.h`) has a name, the path of
+an STL file (`geometry_file_path` resolves a relative one from the folder of the
+configuration file; `geometry_file_text` writes it back) and an optional
+maximum edge size.
+
+- **Reading** (`read_stl_file`, `solver/stl_file.h`): binary when the file has
+  the size its triangle count gives, otherwise ASCII. Our own reader, so the
+  solver needs no VTK; the original's `parse_stl` read binary only. Normals are
+  not kept.
+- **Refining** (`refine_triangles`, `solver/geometry_import.h`): longest edge
+  bisection until no edge exceeds the size (1e-6 relative tolerance, at most
+  2 000 000 triangles). Whether an edge is cut depends on the edge only, so the
+  mesh stays conforming. `import_geometry` reads and refines, and warns when the
+  size is larger than the file's largest edge.
+- **Storing** (`store_project_geometries`): a copy of the file and a binary STL
+  of the refined triangles in `<project>/geometries/`; files of removed
+  geometries are deleted, those of an unreadable one are kept. The window calls
+  it after geometry edits and Save, `initialize()` before anything else.
+- **In the solver** (`solver/triangle_mesh.h`): `weld_vertices` joins the
+  vertices of one geometry that are within 0.1 × its smallest non-zero edge
+  (the pairs of `search_points_within`, grouped with union find), numbers them
+  in the order they appear and drops triangles with two vertices joined.
+  `make_geometry_mesh` puts the geometries one after the other, offsetting the
+  vertex ids. `enable_geometry_quantities` fills `TRIANGLES` and
+  `VERTEX_COORDINATES`, on the CPU, in `initialize()`; they are saved in every
+  output, and go to the GPU with the other quantities.
+
+Tests: `tests/test_geometries.cpp`, `tests/test_triangle_mesh.cpp`.
+
 ### Initialization: the particles of the volumetric sources
 
-`initialize()` follows the original's `initialize`:
+`initialize()` follows the original's `initialize`. It first stores the
+geometries in the project folder (a geometry that cannot be imported stops it):
 
 1. **Helper arrays.** The particles of every volumetric source, in the order of
    the sources, are made on a `ParticleInitializationHelper`
@@ -438,8 +483,9 @@ before every output, not yet at every step. Tests: `tests/test_sph_density.cpp`
    each helper array is copied into its quantity, on the CPU
    (`enable_quantity_and_copy_from_source`). Every particle is active, and
    `enable_particle_group_quantities` fills the smoothing length and the mass of
-   each particle group.
-3. **Neighbors and density** (above), on the CPU.
+   each particle group. Then `enable_geometry_quantities` (above).
+3. **Neighbors and density** (above), on the CPU, after
+   `check_and_prepare_simulation`.
 4. **Output of time zero.** The timeset is emptied and `write_output(0.0)`
    writes `output0.h5` and `timeset.h5` = `{ 0 }`.
 
@@ -489,6 +535,9 @@ through it:
 
 - every box has a non-empty name and a size (a defined geometry);
 - box names are unique;
+- every geometry has a non-empty name, unique among the geometries, a non-empty
+  file and, if set, a maximum edge size greater than 0. That the file can be
+  read is checked by who reads it, not by the configuration;
 - the domain is empty (no domain) or the name of an existing box;
 - the ruler of the domain has from 1 to `max_ruler_divisions` (100) divisions
   (default `default_ruler_divisions`, 10). The value is kept when the domain is
@@ -852,41 +901,13 @@ by `build_scene`, so edits do not rebuild it; only its opacity
 (`particles > visualization_settings > opacity`, read in `set_configuration`)
 is set again. `clear_particles()`, or quantities without positions, remove it.
 
-> **TODO (docs):** geometries: `GeometryDefinition` (`data/geometry_definition.h`,
-> with `geometry_file_path` / `geometry_file_text`), `Triangle`
-> (`data/triangle.h`), `read_stl_file` (`solver/stl_file.h`: binary when the
-> size matches the triangle count, else ASCII; normals not kept; our own reader
-> instead of the original's binary only `parse_stl`, so the solver can use the
-> triangles later without VTK). The post processor loads the files in
-> `set_configuration` (relative to `set_geometry_folder`), rereads only changed
-> ones, keeps each one's error in `get_geometries()`, and draws one actor per
-> geometry. Tests: `test_geometries.cpp`, `test_post_processor_geometries.cpp`.
-
-> **TODO (docs):** `solver/geometry_import.h`: `maximum_edge_length`,
-> `refine_triangles` (longest edge bisection: whether an edge is cut depends on
-> the edge only, so the mesh stays conforming; 1e-6 relative tolerance; at most
-> 2 000 000 triangles), `import_geometry` (read + refine, warning when the size
-> exceeds the file), `write_stl_file`, `store_project_geometries` (copy of the
-> file and binary simulation STL in `<project>/geometries/`; removes those of
-> removed geometries; keeps them when a source cannot be read). Called by the
-> window after geometry edits and Save, and by `initialize()`
-> (`set_geometry_folder` gives the folder of the configuration file). The post
-> processor draws the refined triangles; `ppg_gui_core` now links `ppg_solver`.
-
-> **TODO (docs):** the solver's triangles: scopes `TRIANGLE_DATA` /
-> `VERTEX_DATA`, quantities `TRIANGLES` (`int3`, new data type, HDF5 compound)
-> and `VERTEX_COORDINATES` (`Real3`), both saved (`can_color_particles` keeps
-> them out of Color by). `solver/triangle_mesh.h`: `weld_vertices` (tolerance
-> 0.1 x smallest non zero edge, union find over `search_points_within`,
-> vertices numbered in order of appearance), `make_geometry_mesh` (per geometry,
-> ids offset). Filled by `enable_geometry_quantities` in `initialize()`. Neighbor
-> search: the grid steps are templates over a *rule* (`ParticleNeighborRule`,
-> `PointDistanceRule`: `takes_part`, `position`, `search_distance`, `is_home`,
-> `is_close`) and work on `GridArrays`, not on named quantities;
-> `search_points_within(points, radius)` (`solver/vertex_search.h/.cpp`) runs
-> them on auxiliary arrays; `make_neighbor_grid` is in `solver/neighbor_grid.h`,
-> used by both searches. Rewrite the neighbor search section accordingly. Tests:
-> `test_triangle_mesh.cpp`.
+**Geometries.** `set_configuration` imports each geometry
+(`import_geometry`, relative paths from `set_geometry_folder`), reading a file
+again only when its time or the maximum edge size changes, and keeps the error
+or warning of each in `get_geometries()`. Each is one actor with the refined
+triangles (`geometry_color`, translucent, edges visible;
+`set_highlighted_geometries` colors the edges of the selected ones). Tests:
+`tests/test_post_processor_geometries.cpp`.
 
 **Coloring the particles.** `set_particles` also copies every enabled quantity
 saved on disk into a point array of the same `vtkPolyData`, named after the

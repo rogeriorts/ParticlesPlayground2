@@ -11,11 +11,12 @@ this manual shows both for every option:
 Both ways read and write the same file, so you can switch between them at any
 time. As the solver grows, new options will be added here.
 
-> **Status:** the solver currently reads six options: `project_name`,
-> `box_regions`, `materials` (with its `fluid_materials` and `solid_materials`),
-> `particle_groups`, `sources` (with its `volumetric_sources`) and `domain` (with its `box_region`,
-> and `ruler_divisions` in its `visualization_settings`). The list of options below is complete for the
-> current version.
+> **Status:** the configuration file has these options: `project_name`,
+> `global_settings`, `box_regions`, `geometries`, `materials`,
+> `particle_groups`, `sources`, `domain`, `solver` and `particles`. The list of
+> options below is complete for the current version. So far the particles only
+> fall with the gravity: there are no forces between them, and the geometries do
+> not stop them yet.
 
 ---
 
@@ -67,7 +68,7 @@ The window has three parts side by side, and the Session Log below them:
 | **Project tree** | the contents of the configuration file, as a tree. Click an item to edit it |
 | **Settings Editor** | the settings of the item selected in the project tree, in two groups: **Simulation Settings** (top) and **Visualization Settings** (bottom) |
 | **Session Log** (bottom) | what happened since the window was opened: each configuration file opened, checked key by key (see "The Session Log" below), saves, and changes that were not applied |
-| **3D view** | the **domain** box with its ruler (always), and the **selected box region** with thick red edges. The other box regions are not drawn, so the view stays clear; click one in the project tree to see it. Above it, the **playback bar** shows the outputs of the simulation (see "Playing the outputs and recording a video" below) |
+| **3D view** | the **domain** box with its ruler (always), and the **selected box region** with thick red edges. The other box regions are not drawn, so the view stays clear; click one in the project tree to see it. The **geometries** are always drawn (see `geometries`). Above it, the **playback bar** shows the outputs of the simulation (see "Playing the outputs and recording a video" below) |
 
 The **status bar** at the bottom says what happened, and, in red, why a change
 was not accepted.
@@ -115,6 +116,7 @@ configuration file is an item of the tree:
 | `project_name`            | **Project**                                                                                                  |
 | `global_settings`         | **Global Settings**                                                                                          |
 | `box_regions`             | **Regions**. Each box region is a child of Regions, shown with its name. The domain box is marked "(domain)" |
+| `geometries`              | **Geometries**. Each geometry (an STL file) is a child of Geometries, shown with its name                    |
 | `materials`               | **Materials**. Each material is a child of Materials, shown with its name and its kind, e.g. "water (fluid)" |
 | `particle_groups`         | **Particle Groups**. Each particle group is a child of Particle Groups, shown with its name                  |
 | `sources`                 | **Sources**. Each volumetric source is a child of Sources, shown with its name                               |
@@ -123,10 +125,10 @@ configuration file is an item of the tree:
 | `particles`               | **Particles**                                                                                                |
 
 What is *inside* an option appears either as children in the tree (the box
-regions under Regions, the materials under Materials, the particle groups
+regions under Regions, the geometries under Geometries, the materials under Materials, the particle groups
 under Particle Groups, the volumetric sources under Sources) or as settings in
 the Settings Editor (the name and the size of a box region). Regions,
-Materials, Particle Groups and Sources only hold their children, so when
+Geometries, Materials, Particle Groups and Sources only hold their children, so when
 you click them the Settings Editor is empty. Click the small arrow next to them
 to fold or unfold the list; they start unfolded.
 
@@ -223,10 +225,11 @@ two. Then:
 | File > Quit | `Ctrl+Q` | close the window |
 | Edit > Add box region | `Ctrl+B` | add a box region (also: right-click **Regions**) |
 | Edit > Duplicate box region | `Ctrl+D` | copy the selected box region (also: right-click it) |
+| Edit > Add STL file... | | add one geometry for each STL file chosen (also: right-click **Geometries**) |
 | Edit > Add fluid material, Add solid material | | add a material (also: right-click **Materials**) |
 | Edit > Add particle group | | add a particle group (also: right-click **Particle Groups**) |
 | Edit > Add volumetric source | | add a volumetric source (also: right-click **Sources**) |
-| Edit > Delete box region (or Delete volumetric source, or Delete N selected items) | `Delete` (in the project tree) | delete the selected box regions and volumetric sources (also: right-click them) |
+| Edit > Delete box region (or Delete volumetric source, or Delete N selected items) | `Delete` (in the project tree) | delete the selected items: box regions, geometries, materials, particle groups, volumetric sources (also: right-click them) |
 | View > Reset camera | `Ctrl+R` | see all the box regions again from the starting angle |
 | View > Session Log | | show or hide the Session Log panel |
 | View > Reset layout | | back to the starting sizes of the parts, with the Session Log shown |
@@ -291,8 +294,8 @@ box says why and the Session Log shows up to which key it was read.
 
 **About saved files.** The window writes the top-level keys in one fixed
 order, the order of the project tree: `project_name`, `global_settings`,
-`box_regions`, `materials`, `particle_groups`, `sources`, `domain`, `solver`, `particles` (Project,
-Global Settings, Regions, Materials, Particle Groups, Sources, Domain, Solver, Particles). A file written by hand may have
+`box_regions`, `geometries`, `materials`, `particle_groups`, `sources`, `domain`, `solver`, `particles` (Project,
+Global Settings, Regions, Geometries, Materials, Particle Groups, Sources, Domain, Solver, Particles). A file written by hand may have
 them in any order; it is read the same way, and saved in the fixed order. The
 box regions and the volumetric sources keep the order of their lists (the order
 of the tree). The file is indented, with each box in the form
@@ -500,6 +503,90 @@ Full example with three boxes:
 ```
 
 The boxes are kept in the same order as in the file (the first one is box 0).
+
+### `geometries`
+
+| | |
+|---|---|
+| **Type** | list of geometries, each read from an STL file |
+| **Required** | no (default: no geometries) |
+| **In the window** | project tree > **Geometries** (one child per geometry) |
+| **Example** | `"geometries": [ { "name": "open box", "file": "open_box.stl", "maximum_edge_size": 0.1 } ]` |
+
+A geometry is a surface made of triangles, such as a container or an obstacle,
+read from an STL file (binary or ASCII; the coordinates are taken as metres).
+For now the geometries are shown and given to the solver, but **they do not stop
+the particles**: the particles go through them.
+
+| Setting | Kind | Meaning |
+|---|---|---|
+| `name` | simulation | **required**. Text that identifies the geometry. It must not be empty and must be different from the names of the other geometries |
+| `file` | simulation | **required**. The path of the STL file, relative to the folder of the configuration file, or absolute |
+| `maximum_edge_size` | simulation | optional, in m, greater than 0. The longest edge the triangles of the simulation can have. Without it, the largest edge of the STL file: the triangles are those of the file |
+
+Geometries have no visualization settings and no quantities to color.
+
+**Maximum edge size.** A triangle with a longer edge is cut in two at the middle
+of that edge, again and again, until no edge is longer. Neighboring triangles
+are cut at the same points, so no gaps appear. Triangles are only refined, never
+merged, so the value cannot be larger than the largest edge of the file: the
+window refuses it, and one written by hand is reported in red and not used. A
+value that would make more than 2 000 000 triangles is refused.
+
+**In the window:** right-click **Geometries** (or use the **Edit** menu) and
+choose **Add STL file...**; several files can be chosen. Each geometry is named
+after its file, and its path is written relative to the folder of the
+configuration file when the file is inside it (absolute otherwise, and while the
+configuration has no file yet). On the page of a geometry, in **Simulation
+Settings**:
+
+- **Name**: type it and press Enter or leave the field.
+- **STL file**: type a path, or choose a file with **Browse...**.
+- **Maximum edge size (m)**: filled with the largest edge of the file when a
+  file is added or changed. With several geometries selected it sets all of
+  them.
+
+Below the fields, the page says how many triangles the file has, its largest
+edge, and how many triangles the simulation has (or, in red, why the file cannot
+be read). Right-click a geometry to delete it. **Save As** into another folder
+rewrites the relative paths, so they lead to the same files.
+
+The 3D view draws the triangles of the simulation as a translucent gray surface
+with their edges, red for the selected geometries.
+
+![The open box selected: name, STL file, maximum edge size, and its triangles in the 3D view](images/ui_geometry.png)
+
+**The files in the project folder.** For each geometry, `geometries\` in the
+project folder gets `<name>_original.stl`, a copy of the STL file, and
+`<name>_simulation.stl`, the refined triangles. They are written when a geometry
+is added or changed, when the configuration is saved, and by **Initialize
+Simulation**; opening a configuration writes nothing. The window still reads the
+STL file of `file`, not the copy.
+
+**In the solver.** **Initialize Simulation** turns the triangles of the
+simulation into a list of vertices and a list of triangles that name three of
+them. Vertices of one geometry closer than a tenth of its smallest edge are one
+vertex, and a triangle with two of its vertices joined is left out. The Session
+Log says how many triangles and vertices there are.
+
+**In the configuration file:**
+
+```json
+{
+    "project_name": "open_box",
+    "geometries": [
+        {
+            "name": "open box",
+            "file": "open_box.stl",
+            "maximum_edge_size": 0.1
+        }
+    ]
+}
+```
+
+`examples/05_open_box.json` shows the open box of the original
+ParticlesPlayground, and `examples/06_water_in_open_box.json` the same box with
+about 240 000 water particles.
 
 ### `materials`
 
@@ -812,43 +899,6 @@ inside it) can be left out:
 > **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
 > That form is not read anymore; write `"domain": { "box_region": "tank" }`.
 
-> **TODO (docs):** new top-level key `geometries` (after `box_regions`), shown
-> in the window as **Geometries** in the project tree: a list of
-> `{ "name": "open box", "file": "open_box.stl" }`. `name` is required, not
-> empty and unique among the geometries; `file` is required, the path of an STL
-> file (binary or ASCII, coordinates in metres), relative to the folder of the
-> configuration file or absolute. Add the section, the project tree list, the
-> common mistakes and a screenshot: right-click **Geometries** > **Add STL
-> file...** (also in the Edit menu), Name and STL file (with **Browse...**) on
-> the page, the triangle count, Delete. Geometries are only drawn (translucent
-> gray with triangle edges, red edges when selected): the simulation does not
-> use them yet, so particles go through them. A file that cannot be read is
-> reported in red on the page and in the Session Log; the rest still loads.
-> Save As to another folder rewrites the relative paths. Example:
-> `examples/05_open_box.json`.
-
-> **TODO (docs):** new optional geometry key `maximum_edge_size` (m, greater
-> than 0): the longest edge of the triangles of the simulation. Longer edges are
-> subdivided. At most the largest edge of the STL file (the default, also when
-> the key is absent): triangles are never merged; the window refuses a larger
-> value, and a larger one written by hand is reported and not used. In the
-> window: **Maximum edge size (m)** on the geometry page (several geometries
-> can be set together), filled with the file's largest edge when a file is
-> added or changed; the page shows the triangles of the file and of the
-> simulation. The 3D view draws the simulation triangles. The project folder
-> gets `geometries/<name>_original.stl` and `<name>_simulation.stl`, written
-> when a geometry is added or changed, on Save and by Initialize Simulation
-> (which fails if a geometry cannot be read).
-
-> **TODO (docs):** the outputs have two new groups when there are geometries:
-> `TRIANGLE_DATA/TRIANGLES` (compound x, y, z: the ids of the three vertices of
-> each simulation triangle) and `VERTEX_DATA/VERTEX_COORDINATES` (m), the
-> triangles of all geometries one after the other, in the order of
-> `geometries`. Vertices of a geometry not farther than 0.1 x its smallest edge
-> from each other are one vertex; triangles without area are left out. The
-> Initialize Simulation log line gives both counts. They are not quantities to
-> color the particles by.
-
 ### `solver`
 
 | | |
@@ -910,7 +960,8 @@ page. The window then:
    inside every face. Particles of different sources are not compared, so two
    sources whose boxes overlap make overlapping particles;
 2. **computes the number of neighbors and the density** of every particle (see
-   "Neighbors and density" below);
+   "Neighbors and density" below), and, with geometries, stores them in the
+   project folder and builds their vertex and triangle lists (see `geometries`);
 3. **writes them to disk as the output of time zero**, in the `outputs` folder
    of the project folder: a folder named after the project, next to the
    configuration file. Two HDF5 files are written there:
@@ -936,6 +987,7 @@ ParticlesPlayground, so HDF5 tools (for example HDFView) can open them:
 | File | Content |
 |---|---|
 | `outputs\output<n>.h5` | output number *n*: a group `PARTICLE_DATA` with one entry per particle, in the same order, in `PARTICLE_POSITIONS` (`x`, `y`, `z`, in m), `PARTICLE_SIZES` (m), `PARTICLE_GROUP_IDS` (the position of the particle group in `particle_groups`, from 0) `PARTICLE_VELOCITIES` (`x`, `y`, `z`, in m/s; 0 at the initialization) and `PARTICLE_IS_ACTIVE` (8 bit integers: `1` for a particle in the simulation, `0` for one removed because it left the domain; `1` for every particle at the initialization), `NUMBER_OF_NEIGHBORS` (32 bit integers) and `PARTICLE_CALCULATED_DENSITIES` (kg/m³) |
+| `outputs\output<n>.h5`, with geometries | a group `TRIANGLE_DATA` with `TRIANGLES` (`x`, `y`, `z`: the three vertices of each triangle, from 0) and a group `VERTEX_DATA` with `VERTEX_COORDINATES` (`x`, `y`, `z`, in m), the geometries one after the other in the order of `geometries` |
 | `outputs\timeset.h5` | the dataset `timeset`: entry *n* is the simulated time, in s, of `output<n>.h5` |
 
 The initialization writes output 0 and a timeset of one entry, `0`. The
@@ -1094,6 +1146,12 @@ the window (File > Open) show them when they read the file.
 | A box has `center` but no `dimensions` (or `lower_limit` without `upper_limit`) | A json error saying the key was not found | Add the missing key. |
 | A dimension is zero or negative, or `upper_limit` is not above `lower_limit` | `box_regions[<n>]: Box dimensions must be positive real numbers` (or `Upper bounds must be greater than lower bounds`) | Fix the numbers. |
 | A coordinate is missing, e.g. no `"z"` | A json error saying the key was not found | Every 3D value needs `x`, `y` and `z`. |
+| `geometries` is not a list | `"geometries" must be a list: [ { ... }, { ... } ]` | Put the geometries inside square brackets `[ ... ]`. |
+| A geometry has no `name` or `file`, or one that is not text or is empty | `geometries[<n>]: "file" is missing` (or `"name" must not be empty`, or `"file" must not be empty (the path of an STL file)`) | Give each geometry a name and the path of an STL file. |
+| Two geometries have the same `name` | `geometries[<n>]: the name "<name>" is already used by geometries[<m>]` | Rename one of them. |
+| `maximum_edge_size` is 0, negative or not a number | `geometries[<n>]: "maximum_edge_size" must be greater than 0 (m)` (or `must be a number`) | Write a number greater than 0, without quotes. |
+| A maximum edge size larger than the largest edge of the file (in the window) | `geometry "<name>": the maximum edge size cannot be larger than the largest edge of the file, ...` | Use a smaller value: triangles are never merged. |
+| The STL file of a geometry cannot be read | `STL file <path>: could not open it` (or `it is not an STL file ...`, `the file is cut short`, `it has no triangles`), on the geometry page and in the Session Log; **Initialize Simulation** fails | Correct `file`, or export the STL file again. |
 | `materials` is not written between braces, or `fluid_materials` / `solid_materials` is not a list | `materials: must be written as { "fluid_materials": [ ... ], "solid_materials": [ ... ] }` (or `"fluid_materials" must be a list`) | Follow the example of `materials` in section 4. |
 | A material has no `name`, an empty one, or the name of another material (fluid or solid) | `materials > fluid_materials[<n>]: the material has no "name"` (or `"name" must not be empty`, or `the name "<name>" is already used by solid_materials[<m>]`) | Give each material its own name. |
 | A property of a material is missing or is not a number | `materials > fluid_materials[<n>]: "viscosity" is missing` (or `must be a number`) | Add the value, without quotes. |
