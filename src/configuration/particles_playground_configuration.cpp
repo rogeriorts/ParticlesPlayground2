@@ -78,7 +78,7 @@ std::string color_by_rule()
     std::string names;
     for (const QuantityInfo &info : quantity_table)
     {
-        if (info.saved_on_disk)
+        if (can_color_particles(info))
         {
             names += std::string(names.empty() ? "" : ", ") + "\"" + std::string(info.name) + "\"";
         }
@@ -97,7 +97,7 @@ std::optional<Quantity> saved_quantity_named(const std::string &name)
 {
     for (const QuantityInfo &info : quantity_table)
     {
-        if (info.saved_on_disk && info.name == name)
+        if (can_color_particles(info) && info.name == name)
         {
             return info.quantity;
         }
@@ -1651,7 +1651,7 @@ void ParticlesPlaygroundConfiguration::set_particles_opacity(Real opacity)
 
 void ParticlesPlaygroundConfiguration::set_particles_coloring(const ParticleColoring &coloring)
 {
-    if (coloring.quantity.has_value() && !info_of(*coloring.quantity).saved_on_disk)
+    if (coloring.quantity.has_value() && !can_color_particles(info_of(*coloring.quantity)))
     {
         throw std::runtime_error(color_by_rule());
     }

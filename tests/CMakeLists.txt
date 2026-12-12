@@ -25,6 +25,7 @@ list(APPEND TESTS_LIST
   test_sph_density
   test_data_bag
   test_geometries
+  test_triangle_mesh
 )
 
 foreach(test IN LISTS TESTS_LIST)

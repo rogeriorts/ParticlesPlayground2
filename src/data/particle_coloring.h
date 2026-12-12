@@ -103,7 +103,7 @@ struct ParticleColoring
     std::vector<ParticleColoring> options{ParticleColoring{}};
     for (const QuantityInfo &info : quantity_table)
     {
-        if (!info.saved_on_disk)
+        if (!can_color_particles(info))
         {
             continue;
         }

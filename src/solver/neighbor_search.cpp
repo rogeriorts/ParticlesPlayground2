@@ -1,7 +1,6 @@
 #include <solver/neighbor_search.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -10,12 +9,6 @@
 namespace
 {
 constexpr auto largest_index = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
-
-// The number of cells along an axis of length `extent`
-double cells_along(Real extent, Real cell_size)
-{
-    return std::floor(static_cast<double>(extent) / static_cast<double>(cell_size)) + 1.0;
-}
 
 // The largest smoothing length of the groups (from the CPU copy, made if there is none)
 Real largest_smoothing_length(QuantitiesManager &quantities)
@@ -35,43 +28,6 @@ Real largest_smoothing_length(QuantitiesManager &quantities)
     return largest;
 }
 } // namespace
-
-NeighborGrid make_neighbor_grid(const ParticleBounds &bounds, Real largest_reach,
-                                std::size_t number_of_particles)
-{
-    if (!(largest_reach > 0) || !std::isfinite(largest_reach))
-    {
-        throw std::invalid_argument(
-            "neighbor search: the reach of the kernel must be greater than 0");
-    }
-    const Real3 extent = bounds.upper - bounds.lower;
-    const double most_cells =
-        static_cast<double>(std::max(minimum_grid_cells, cells_per_particle * number_of_particles));
-    Real cell_size = largest_reach;
-    double total = 0;
-    for (int attempt = 0; attempt < 64; ++attempt)
-    {
-        total = cells_along(extent.x, cell_size) * cells_along(extent.y, cell_size) *
-                cells_along(extent.z, cell_size);
-        if (total <= most_cells)
-        {
-            break;
-        }
-        // Larger cells, so about most_cells of them (a little larger, against rounding)
-        cell_size *= static_cast<Real>(std::cbrt(total / most_cells) * 1.01);
-    }
-    if (!(total <= most_cells) || !std::isfinite(total))
-    {
-        throw std::runtime_error("neighbor search: the particles are too far apart for a grid");
-    }
-    NeighborGrid grid;
-    grid.origin = bounds.lower;
-    grid.cell_size = cell_size;
-    grid.cells_x = static_cast<std::int32_t>(cells_along(extent.x, cell_size));
-    grid.cells_y = static_cast<std::int32_t>(cells_along(extent.y, cell_size));
-    grid.cells_z = static_cast<std::int32_t>(cells_along(extent.z, cell_size));
-    return grid;
-}
 
 NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, RunMode run_mode,
                                                 KernelType kernel_type)
@@ -124,22 +80,33 @@ NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, R
         quantities.resize_scope(QuantityScope::grid_data, cells);
         data_bag = quantities.get_data_bag(run_mode); // the new addresses
     }
-    launch_reset_grid_cell_counts_step(data_bag, run_mode, cells);
-    launch_count_particles_per_cell_step(data_bag, run_mode, number_of_particles, summary.grid);
-    summary.number_of_active = launch_exclusive_scan(
-        quantities.get_quantity<std::int32_t>(Quantity::grid_cell_particle_counts, run_mode),
-        quantities.get_quantity<std::int32_t>(Quantity::grid_cell_first_particle, run_mode), cells,
-        run_mode);
-    launch_reset_grid_cell_counts_step(data_bag, run_mode, cells);
-    launch_place_particles_in_cells_step(data_bag, run_mode, number_of_particles);
+    const ParticleNeighborRule rule{DataBag{data_bag}, support_radius_factor(kernel_type)};
+    const auto arrays_of = [&quantities, run_mode]
+    {
+        return GridArrays{
+            quantities.get_quantity<std::int32_t>(Quantity::particle_cell_index, run_mode),
+            quantities.get_quantity<std::int32_t>(Quantity::grid_to_particle_mapper, run_mode),
+            quantities.get_quantity<std::int32_t>(Quantity::grid_cell_particle_counts, run_mode),
+            quantities.get_quantity<std::int32_t>(Quantity::grid_cell_first_particle, run_mode),
+        };
+    };
+    const GridArrays arrays = arrays_of();
+    launch_reset_grid_cell_counts_step(arrays, run_mode, cells);
+    launch_count_items_per_cell_step(rule, arrays, run_mode, number_of_particles, summary.grid);
+    summary.number_of_active =
+        launch_exclusive_scan(arrays.cell_counts, arrays.cell_first, cells, run_mode);
+    launch_reset_grid_cell_counts_step(arrays, run_mode, cells);
+    launch_place_items_in_cells_step(arrays, run_mode, number_of_particles);
 
     // 2. the pairs: counted per home particle, room made, then stored
-    launch_count_particle_neighbors_step(data_bag, run_mode, number_of_particles, summary.grid,
-                                         kernel_type);
-    summary.number_of_pairs = launch_exclusive_scan(
-        quantities.get_quantity<std::int32_t>(Quantity::particle_neighbors_count, run_mode),
-        quantities.get_quantity<std::int32_t>(Quantity::index_of_first_particle_neighbor, run_mode),
-        number_of_particles, run_mode);
+    auto *pair_counts =
+        quantities.get_quantity<std::int32_t>(Quantity::particle_neighbors_count, run_mode);
+    auto *first_pair =
+        quantities.get_quantity<std::int32_t>(Quantity::index_of_first_particle_neighbor, run_mode);
+    launch_count_neighbors_step(rule, arrays, pair_counts, run_mode, number_of_particles,
+                                summary.grid);
+    summary.number_of_pairs =
+        launch_exclusive_scan(pair_counts, first_pair, number_of_particles, run_mode);
     if (summary.number_of_pairs > largest_index)
     {
         throw std::runtime_error("neighbor search: more than 2147483647 pairs of neighbors");
@@ -149,8 +116,10 @@ NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, R
         quantities.resize_scope(QuantityScope::particle_neighbors_data, summary.number_of_pairs);
         data_bag = quantities.get_data_bag(run_mode);
     }
-    launch_store_particle_neighbors_step(data_bag, run_mode, number_of_particles, summary.grid,
-                                         kernel_type);
+    launch_store_neighbors_step(
+        ParticleNeighborRule{DataBag{data_bag}, support_radius_factor(kernel_type)}, arrays_of(),
+        first_pair, quantities.get_quantity<NeighborsPair>(Quantity::particle_neighbors, run_mode),
+        run_mode, number_of_particles, summary.grid);
 
     // 3. the neighbors of each particle
     launch_count_neighbors_of_pairs_step(data_bag, run_mode, summary.number_of_pairs);

@@ -126,21 +126,31 @@ TEST_CASE("the quantities have the names, scopes and types of the original")
     CHECK(name_of(Quantity::sph_kernel_sum) == "SPH_KERNEL_SUM");
     CHECK(name_of(Quantity::particle_calculated_densities) == "PARTICLE_CALCULATED_DENSITIES");
     CHECK(info_of(Quantity::particle_group_masses).scope == QuantityScope::particle_group_data);
-    // Saved on disk: the quantities of the particles that describe them. The arrays of the
+    CHECK(name_of(Quantity::triangles) == "TRIANGLES");
+    CHECK(info_of(Quantity::triangles).data_type == QuantityDataType::int3);
+    CHECK(info_of(Quantity::triangles).scope == QuantityScope::triangle_data);
+    CHECK(name_of(Quantity::vertex_coordinates) == "VERTEX_COORDINATES");
+    CHECK(info_of(Quantity::vertex_coordinates).scope == QuantityScope::vertex_data);
+    CHECK(name_of(QuantityScope::triangle_data) == "TRIANGLE_DATA");
+    CHECK(name_of(QuantityScope::vertex_data) == "VERTEX_DATA");
+    // Saved on disk: the quantities of the particles that describe them, the triangles of the
+    // geometries and their vertices. The arrays of the
     // neighbor search (the grid, the list of pairs, ...) and the kernel sum stay in memory.
     std::vector<std::string> saved;
     for (const QuantityInfo &info : quantity_table)
     {
         if (info.saved_on_disk)
         {
-            CHECK(info.scope == QuantityScope::particle_data);
+            CHECK((info.scope == QuantityScope::particle_data ||
+                   info.scope == QuantityScope::triangle_data ||
+                   info.scope == QuantityScope::vertex_data));
             saved.emplace_back(info.name);
         }
     }
-    CHECK(saved == std::vector<std::string>{"PARTICLE_POSITIONS", "PARTICLE_SIZES",
-                                            "PARTICLE_GROUP_IDS", "PARTICLE_VELOCITIES",
-                                            "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS",
-                                            "PARTICLE_CALCULATED_DENSITIES"});
+    CHECK(saved == std::vector<std::string>{
+                       "PARTICLE_POSITIONS", "PARTICLE_SIZES", "PARTICLE_GROUP_IDS",
+                       "PARTICLE_VELOCITIES", "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS",
+                       "PARTICLE_CALCULATED_DENSITIES", "TRIANGLES", "VERTEX_COORDINATES"});
     CHECK(info_of(Quantity::particle_neighbors).scope == QuantityScope::particle_neighbors_data);
     CHECK(name_of(QuantityScope::grid_data) == "GRID_DATA");
 }

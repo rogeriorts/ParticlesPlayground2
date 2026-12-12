@@ -5,6 +5,8 @@ add_library(ppg_solver STATIC
   io_manager.h
   memory_manager.cpp
   memory_manager.h
+  neighbor_grid.cpp
+  neighbor_grid.h
   neighbor_search.cpp
   neighbor_search.h
   particle_initialization_helper.h
@@ -17,6 +19,10 @@ add_library(ppg_solver STATIC
   stl_file.h
   timestep.cpp
   timestep.h
+  triangle_mesh.cpp
+  triangle_mesh.h
+  vertex_search.cpp
+  vertex_search.h
   volumetric_source_filling.cpp
   volumetric_source_filling.h
 )

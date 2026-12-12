@@ -21,14 +21,14 @@ enum class QuantityScope : std::uint8_t
     grid_data,               // one entry per cell of the grid of the neighbor search
     particle_neighbors_data, // one entry per pair of neighbors (room for at least all of them)
     particle_group_data,     // one entry per particle group, in the order of particle_groups
+    triangle_data,           // one entry per triangle of the geometries
+    vertex_data,             // one entry per vertex of the triangles
 };
-inline constexpr std::size_t number_of_quantity_scopes = 4;
+inline constexpr std::size_t number_of_quantity_scopes = 6;
 
 inline constexpr std::array<std::string_view, number_of_quantity_scopes> quantity_scope_names{
-    "PARTICLE_DATA",
-    "GRID_DATA",
-    "PARTICLE_NEIGHBORS_DATA",
-    "PARTICLE_GROUP_DATA",
+    "PARTICLE_DATA",       "GRID_DATA",     "PARTICLE_NEIGHBORS_DATA",
+    "PARTICLE_GROUP_DATA", "TRIANGLE_DATA", "VERTEX_DATA",
 };
 
 enum class Quantity : std::uint8_t
@@ -52,8 +52,11 @@ enum class Quantity : std::uint8_t
     sph_kernel_sum, // Real, 1/m3, the sum of the kernel over the particle and its neighbors
     particle_calculated_densities, // Real, kg/m3, kernel sum x mass (0 if removed)
     particle_group_masses,         // Real, kg, per group: material density x size^3
+    // The triangles of the geometries (make_geometry_mesh), in the order of the geometries
+    triangles,          // int3, per triangle: the ids of its three vertices
+    vertex_coordinates, // Real3, m, per vertex
 };
-inline constexpr std::size_t number_of_quantities = 17;
+inline constexpr std::size_t number_of_quantities = 19;
 
 // The type of one entry, which is also the type written in the files
 enum class QuantityDataType : std::uint8_t
@@ -64,6 +67,7 @@ enum class QuantityDataType : std::uint8_t
     boolean,        // bool, written in the files as 8 bit integers (0 or 1)
     int32,          // std::int32_t
     neighbors_pair, // NeighborsPair (home_id, near_id)
+    int3,           // int3 (x, y, z), e.g. the vertex ids of a triangle
 };
 
 struct QuantityInfo
@@ -196,6 +200,20 @@ inline constexpr std::array<QuantityInfo, number_of_quantities> quantity_table{
             QuantityDataType::real,
             false,
         },
+        {
+            Quantity::triangles,
+            "TRIANGLES",
+            QuantityScope::triangle_data,
+            QuantityDataType::int3,
+            true,
+        },
+        {
+            Quantity::vertex_coordinates,
+            "VERTEX_COORDINATES",
+            QuantityScope::vertex_data,
+            QuantityDataType::real3,
+            true,
+        },
     },
 };
 
@@ -260,6 +278,10 @@ template <class T> constexpr QuantityDataType data_type_of()
     {
         return QuantityDataType::neighbors_pair;
     }
+    else if constexpr (std::is_same_v<T, int3>)
+    {
+        return QuantityDataType::int3;
+    }
     else
     {
         static_assert(std::is_same_v<T, std::int16_t>, "not a type of a quantity");
@@ -293,12 +315,22 @@ template <> struct CppTypeOf<QuantityDataType::neighbors_pair>
 {
     using type = NeighborsPair;
 };
+template <> struct CppTypeOf<QuantityDataType::int3>
+{
+    using type = int3;
+};
 
 // The C++ type of the entries of a quantity, from its row in quantity_table: e.g.
 // QuantityType<Quantity::particle_positions> is Real3. Used where the quantity is known at
 // compile time (DataBag::get), so a wrong type does not compile.
 template <Quantity quantity>
 using QuantityType = typename CppTypeOf<info_of(quantity).data_type>::type;
+
+// Whether the particles can be colored by a quantity: one of the particles, written in the files
+constexpr bool can_color_particles(const QuantityInfo &info)
+{
+    return info.saved_on_disk && info.scope == QuantityScope::particle_data;
+}
 
 // A bool is one byte, which the files store as an 8 bit integer
 static_assert(sizeof(bool) == 1, "PARTICLE_IS_ACTIVE is written as one byte per particle");
@@ -320,6 +352,8 @@ constexpr std::size_t size_of(QuantityDataType type)
         return sizeof(std::int32_t);
     case QuantityDataType::neighbors_pair:
         return sizeof(NeighborsPair);
+    case QuantityDataType::int3:
+        return sizeof(int3);
     }
     return 0;
 }

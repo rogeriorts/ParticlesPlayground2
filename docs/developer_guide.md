@@ -866,6 +866,21 @@ is set again. `clear_particles()`, or quantities without positions, remove it.
 > (`set_geometry_folder` gives the folder of the configuration file). The post
 > processor draws the refined triangles; `ppg_gui_core` now links `ppg_solver`.
 
+> **TODO (docs):** the solver's triangles: scopes `TRIANGLE_DATA` /
+> `VERTEX_DATA`, quantities `TRIANGLES` (`int3`, new data type, HDF5 compound)
+> and `VERTEX_COORDINATES` (`Real3`), both saved (`can_color_particles` keeps
+> them out of Color by). `solver/triangle_mesh.h`: `weld_vertices` (tolerance
+> 0.1 x smallest non zero edge, union find over `search_points_within`,
+> vertices numbered in order of appearance), `make_geometry_mesh` (per geometry,
+> ids offset). Filled by `enable_geometry_quantities` in `initialize()`. Neighbor
+> search: the grid steps are templates over a *rule* (`ParticleNeighborRule`,
+> `PointDistanceRule`: `takes_part`, `position`, `search_distance`, `is_home`,
+> `is_close`) and work on `GridArrays`, not on named quantities;
+> `search_points_within(points, radius)` (`solver/vertex_search.h/.cpp`) runs
+> them on auxiliary arrays; `make_neighbor_grid` is in `solver/neighbor_grid.h`,
+> used by both searches. Rewrite the neighbor search section accordingly. Tests:
+> `test_triangle_mesh.cpp`.
+
 **Coloring the particles.** `set_particles` also copies every enabled quantity
 saved on disk into a point array of the same `vtkPolyData`, named after the
 quantity (3 components for a `Real3`). `apply_particle_coloring()` (run by

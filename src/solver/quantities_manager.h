@@ -183,6 +183,9 @@ class QuantitiesManager
         case QuantityDataType::neighbors_pair:
             enable_quantity<NeighborsPair>(quantity, run_mode);
             return;
+        case QuantityDataType::int3:
+            enable_quantity<int3>(quantity, run_mode);
+            return;
         }
     }
 

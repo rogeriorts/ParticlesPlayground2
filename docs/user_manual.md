@@ -840,6 +840,15 @@ inside it) can be left out:
 > when a geometry is added or changed, on Save and by Initialize Simulation
 > (which fails if a geometry cannot be read).
 
+> **TODO (docs):** the outputs have two new groups when there are geometries:
+> `TRIANGLE_DATA/TRIANGLES` (compound x, y, z: the ids of the three vertices of
+> each simulation triangle) and `VERTEX_DATA/VERTEX_COORDINATES` (m), the
+> triangles of all geometries one after the other, in the order of
+> `geometries`. Vertices of a geometry not farther than 0.1 x its smallest edge
+> from each other are one vertex; triangles without area are left out. The
+> Initialize Simulation log line gives both counts. They are not quantities to
+> color the particles by.
+
 ### `solver`
 
 | | |
