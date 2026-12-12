@@ -123,8 +123,11 @@ TEST_CASE("the quantities have the names, scopes and types of the original")
     CHECK(size_of(QuantityDataType::boolean) == 1);
     CHECK(name_of(Quantity::number_of_neighbors) == "NUMBER_OF_NEIGHBORS");
     CHECK(info_of(Quantity::number_of_neighbors).data_type == QuantityDataType::int32);
+    CHECK(name_of(Quantity::sph_kernel_sum) == "SPH_KERNEL_SUM");
+    CHECK(name_of(Quantity::particle_calculated_densities) == "PARTICLE_CALCULATED_DENSITIES");
+    CHECK(info_of(Quantity::particle_group_masses).scope == QuantityScope::particle_group_data);
     // Saved on disk: the quantities of the particles that describe them. The arrays of the
-    // neighbor search (the grid, the list of pairs, ...) stay in memory.
+    // neighbor search (the grid, the list of pairs, ...) and the kernel sum stay in memory.
     std::vector<std::string> saved;
     for (const QuantityInfo &info : quantity_table)
     {
@@ -136,7 +139,8 @@ TEST_CASE("the quantities have the names, scopes and types of the original")
     }
     CHECK(saved == std::vector<std::string>{"PARTICLE_POSITIONS", "PARTICLE_SIZES",
                                             "PARTICLE_GROUP_IDS", "PARTICLE_VELOCITIES",
-                                            "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS"});
+                                            "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS",
+                                            "PARTICLE_CALCULATED_DENSITIES"});
     CHECK(info_of(Quantity::particle_neighbors).scope == QuantityScope::particle_neighbors_data);
     CHECK(name_of(QuantityScope::grid_data) == "GRID_DATA");
 }

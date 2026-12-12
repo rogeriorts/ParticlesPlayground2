@@ -4,6 +4,7 @@
 #include <data/quantities.h>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Gives the records of the memory manager their meaning, as the QuantitiesManager of the
@@ -105,6 +106,39 @@ class QuantitiesManager
         return memory.get_bytes(index_of(quantity), run_mode);
     }
 
+    // Throws std::logic_error ("<user>: <NAME> is not on the CPU/GPU") unless the quantity is
+    // enabled and has its data on that side. For the steps that read it.
+    void require_on(Quantity quantity, RunMode run_mode, std::string_view user) const
+    {
+        if (!is_enabled(quantity) || !is_on(quantity, run_mode))
+        {
+            throw std::logic_error(std::string(user) + ": " + std::string(name_of(quantity)) +
+                                   " is not on the " + (run_mode == RunMode::cpu ? "CPU" : "GPU"));
+        }
+    }
+
+    // Makes a quantity have its data on that side, for the steps that write it: enabled there
+    // with zeros (of its type, from quantity_table) if it is not enabled, copied there if it is
+    // only on the other side, unchanged if it is already there.
+    void make_available_on(Quantity quantity, RunMode run_mode)
+    {
+        if (!is_enabled(quantity))
+        {
+            enable_quantity_of_its_type(quantity, run_mode);
+        }
+        else if (!is_on(quantity, run_mode))
+        {
+            if (run_mode == RunMode::gpu)
+            {
+                copy_quantity_to_gpu(quantity);
+            }
+            else
+            {
+                copy_quantity_to_cpu(quantity);
+            }
+        }
+    }
+
     void copy_quantity_to_gpu(Quantity quantity)
     {
         memory.copy_to_gpu(index_of(quantity));
@@ -126,6 +160,32 @@ class QuantitiesManager
     }
 
   private:
+    // enable_quantity<T> with T the type of the quantity in quantity_table
+    void enable_quantity_of_its_type(Quantity quantity, RunMode run_mode)
+    {
+        switch (info_of(quantity).data_type)
+        {
+        case QuantityDataType::real:
+            enable_quantity<Real>(quantity, run_mode);
+            return;
+        case QuantityDataType::real3:
+            enable_quantity<Real3>(quantity, run_mode);
+            return;
+        case QuantityDataType::int16:
+            enable_quantity<std::int16_t>(quantity, run_mode);
+            return;
+        case QuantityDataType::boolean:
+            enable_quantity<bool>(quantity, run_mode);
+            return;
+        case QuantityDataType::int32:
+            enable_quantity<std::int32_t>(quantity, run_mode);
+            return;
+        case QuantityDataType::neighbors_pair:
+            enable_quantity<NeighborsPair>(quantity, run_mode);
+            return;
+        }
+    }
+
     template <class T> static void check_type(Quantity quantity)
     {
         if (data_type_of<T>() != info_of(quantity).data_type)

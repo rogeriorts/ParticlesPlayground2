@@ -245,15 +245,15 @@ void check_against_brute_force(const Particles &particles, const Found &found, K
 
     // Each pair is stored by its home: the larger smoothing length, or the lower index, and
     // the pairs of a home start at its INDEX_OF_FIRST_PARTICLE_NEIGHBOR
-    for (std::size_t home = 0; home < particles.positions.size(); ++home)
+    for (std::size_t home_id = 0; home_id < particles.positions.size(); ++home_id)
     {
-        for (std::int32_t offset = 0; offset < found.pairs_count[home]; ++offset)
+        for (std::int32_t offset = 0; offset < found.pairs_count[home_id]; ++offset)
         {
             const NeighborsPair &pair =
-                found.pairs.at(static_cast<std::size_t>(found.first_pair[home]) +
+                found.pairs.at(static_cast<std::size_t>(found.first_pair[home_id]) +
                                static_cast<std::size_t>(offset));
-            CHECK(pair.home_id == static_cast<std::int32_t>(home));
-            const Real home_h = particles.smoothing_lengths.at(particles.groups.at(home));
+            CHECK(pair.home_id == static_cast<std::int32_t>(home_id));
+            const Real home_h = particles.smoothing_lengths.at(particles.groups.at(home_id));
             const Real near_h = particles.smoothing_lengths.at(particles.groups.at(pair.near_id));
             CHECK(home_h >= near_h);
             if (home_h == near_h)

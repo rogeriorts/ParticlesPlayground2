@@ -107,6 +107,19 @@ not done until the lint passes.
    variables, parameters, members and namespaces `snake_case`. Types shared
    with CUDA keep the original names (`Real`, `Real3`).
 9. Braces on every `if` / `for` / `while`, even for one line.
+10. **An index into an array is named `<item>_id`** (not checked by
+    clang-tidy): `particle_id`, `pair_id`, `cell_id`, and `home_id` / `near_id`
+    for the two particles of a pair. The bare name (`particle`, `pair`, `cell`)
+    is kept for the object itself, so `pair_id` is a number and `pair` a
+    `NeighborsPair`:
+
+    ```cpp
+    const NeighborsPair pair = bag.get<Quantity::particle_neighbors>()[pair_id];
+    const Real3 position = bag.get<Quantity::particle_positions>()[pair.home_id];
+    ```
+
+    The parameter of a step (`apply(std::size_t particle_id, ...)`) follows the
+    same rule, as do the helpers that take an index (`DataBag::is_active`).
 
 **Checks we turned off on purpose** (see `.clang-tidy`): magic numbers (the
 physics code is full of legitimate constants), pointer arithmetic, unchecked
@@ -202,12 +215,30 @@ need no change.
 > `QuantitiesManager::resize_scope` resize a scope with its records (data not
 > kept, zeros). Update the list and the "Not ported yet" note.
 
+> **TODO (docs):** new quantities `PARTICLE_CALCULATED_DENSITIES` (Real, saved),
+> `SPH_KERNEL_SUM` (Real, not saved) and `PARTICLE_GROUP_MASSES` (Real, per
+> group, not saved: material density x size^3, filled by
+> `enable_particle_group_quantities` with the smoothing lengths).
+
 **For CUDA kernels.** As in the original (`launch_same_phase_pressure_filter`),
 a kernel gets `quantities.get_data_bag(RunMode::gpu)` (one device pointer) and
 finds a quantity at `data_bag[index_of(quantity)]`, or gets one array with
 `get_quantity<T>(quantity, RunMode::gpu)`. Data made on the CPU goes to the GPU
 with `copy_quantity_to_gpu`; the GPU data bag is re-sent to the device the next
 time it is asked for after a GPU copy was created or freed.
+
+> **TODO (docs):** the steps no longer index the data bag by hand: they get a
+> `DataBag` (`kernels/data_bag.h`, a slim version of the original's
+> `DataBagHandler`) by value. `bag.get<Quantity::x>()` is typed from
+> `quantity_table` (`QuantityType<quantity>` in `data/quantities.h`), so a
+> wrong type does not compile; `is_active`, `group_of`, `smoothing_length_of`,
+> `mass_of` for a particle; `get_pair<Quantity::x>(pair)` (`Pair<T>{home,
+> neighbor}`, not `near`: a Windows macro), `mean_smoothing_length`, `distance`
+> for a pair; `atomic_add<T>` (atomicAdd on the GPU). Why not the original as
+> it was: no physics in it, no whole group/material structs copied per
+> particle, constants as step arguments instead of bag entries. On the solver
+> side, `QuantitiesManager::require_on(quantity, run_mode, user)` and
+> `make_available_on(quantity, run_mode)` replace the copies in each step file.
 
 **Differences from the original, on purpose:** a record always owns its memory
 (the original could point a record at a caller's array, which could be freed
@@ -277,7 +308,7 @@ It returns a `SimulationSummary` (steps, outputs written, final time, stopped).
 **One implementation for the CPU and the GPU.** The original wrote each step
 three times: a `__host__ __device__` core, a `__global__` kernel, a `_cpu`
 loop, joined by the `LAUNCH_SOLUTION_STEP` macro. Here a step is a struct with
-`__host__ __device__ static void apply(std::size_t particle, arguments...)`,
+`__host__ __device__ static void apply(std::size_t particle_id, arguments...)`,
 and `launch_for_each_particle<Step>(name, run_mode, count, arguments...)`
 (`kernels/for_each_particle.cuh`, a template) runs it in a CUDA kernel of
 `threads_per_block` (256) threads per block, or in a loop on the CPU; a CUDA
@@ -304,6 +335,19 @@ The CPU loop is not parallel yet (the original used OpenMP).
 > pair (atomic adds on the GPU). Called in `initialize()` (CPU) and before every
 > output of `start_simulation` (run mode). Tests: `tests/test_neighbor_search.cpp`
 > (brute force comparison on CPU and GPU, lattice of 80 neighbors).
+
+> **TODO (docs):** document the density (`solver/sph_density.h`,
+> `kernels/sph_density.h/.cu`, `kernels/sph_kernel_function.h`), from the
+> original's `launch_calculate_sph_kernel_sum_step` and
+> `launch_calculate_density_massoud`: `calculate_kernel(r, h, kernel_type)` is
+> the 3D Wendland C2 (21/(256 pi h^3)) or quintic spline (1/(120 pi h^3)),
+> normalized; `calculate_particle_densities` sets `SPH_KERNEL_SUM` = W(0, h) of
+> each active particle, adds W(r, mean h) to both particles of every pair
+> (atomic adds on the GPU), then `PARTICLE_CALCULATED_DENSITIES` = kernel sum x
+> group mass. It uses the pairs of the last search
+> (`search_neighbors_and_calculate_densities` in the solver, in `initialize()`
+> and before every output). Tests: `tests/test_sph_density.cpp` (kernel
+> normalization, brute force comparison, lattice density about 1000 kg/m3).
 
 **In the window** (`MainWindow::start_simulation`, the **Start Simulation**
 button): a fresh solver gets the configuration of the document and the project

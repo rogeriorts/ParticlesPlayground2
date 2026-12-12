@@ -1,7 +1,6 @@
 #include <kernels/neighbor_search.h>
 
-#include <data/neighbors_pair.h>
-#include <data/quantities.h>
+#include <kernels/data_bag.h>
 #include <kernels/for_each_particle.cuh>
 
 #include <cmath>
@@ -13,24 +12,6 @@
 
 namespace
 {
-// A quantity in the data bag
-template <class T> __host__ __device__ T *quantity_in(void **data_bag, Quantity quantity)
-{
-    return static_cast<T *>(data_bag[index_of(quantity)]);
-}
-
-// Adds to an integer that other threads may change at the same time; returns its old value
-__host__ __device__ std::int32_t add_to(std::int32_t *value, std::int32_t increment)
-{
-#ifdef __CUDA_ARCH__
-    return atomicAdd(value, increment);
-#else
-    const std::int32_t old = *value; // the CPU loop runs one particle at a time
-    *value += increment;
-    return old;
-#endif
-}
-
 __host__ __device__ std::int32_t clamped(std::int32_t value, std::int32_t last)
 {
     return value < 0 ? 0 : (value > last ? last : value);
@@ -54,62 +35,50 @@ __host__ __device__ std::int32_t cell_number(const NeighborGrid &grid, std::int3
     return i + (grid.cells_x * (j + (grid.cells_y * k)));
 }
 
-__host__ __device__ Real smoothing_length_of(void **data_bag, std::size_t particle)
-{
-    const std::int16_t group =
-        quantity_in<std::int16_t>(data_bag, Quantity::particle_group_ids)[particle];
-    return quantity_in<Real>(data_bag, Quantity::particle_group_smoothing_lengths)[group];
-}
-
 // --- the grid -----------------------------------------------------------------------
 
 struct ResetCellCount
 {
-    __host__ __device__ static void apply(std::size_t cell, void **data_bag)
+    __host__ __device__ static void apply(std::size_t cell_id, DataBag bag)
     {
-        quantity_in<std::int32_t>(data_bag, Quantity::grid_cell_particle_counts)[cell] = 0;
+        bag.get<Quantity::grid_cell_particle_counts>()[cell_id] = 0;
     }
 };
 
 struct CountParticleInCell
 {
-    __host__ __device__ static void apply(std::size_t particle, void **data_bag, NeighborGrid grid)
+    __host__ __device__ static void apply(std::size_t particle_id, DataBag bag, NeighborGrid grid)
     {
-        std::int32_t *cell_indices =
-            quantity_in<std::int32_t>(data_bag, Quantity::particle_cell_index);
-        if (!quantity_in<bool>(data_bag, Quantity::particle_is_active)[particle])
+        std::int32_t *cell_indices = bag.get<Quantity::particle_cell_index>();
+        if (!bag.is_active(particle_id))
         {
-            cell_indices[particle] = -1;
+            cell_indices[particle_id] = -1;
             return;
         }
         std::int32_t i = 0;
         std::int32_t j = 0;
         std::int32_t k = 0;
-        cell_of(quantity_in<Real3>(data_bag, Quantity::particle_positions)[particle], grid, i, j,
-                k);
-        const std::int32_t cell = cell_number(grid, i, j, k);
-        cell_indices[particle] = cell;
-        (void)add_to(&quantity_in<std::int32_t>(data_bag, Quantity::grid_cell_particle_counts)[cell],
-                     1);
+        cell_of(bag.get<Quantity::particle_positions>()[particle_id], grid, i, j, k);
+        const std::int32_t cell_id = cell_number(grid, i, j, k);
+        cell_indices[particle_id] = cell_id;
+        (void)atomic_add(&bag.get<Quantity::grid_cell_particle_counts>()[cell_id], 1);
     }
 };
 
 struct PlaceParticleInCell
 {
-    __host__ __device__ static void apply(std::size_t particle, void **data_bag)
+    __host__ __device__ static void apply(std::size_t particle_id, DataBag bag)
     {
-        const std::int32_t cell =
-            quantity_in<std::int32_t>(data_bag, Quantity::particle_cell_index)[particle];
-        if (cell < 0)
+        const std::int32_t cell_id = bag.get<Quantity::particle_cell_index>()[particle_id];
+        if (cell_id < 0)
         {
             return;
         }
         const std::int32_t place =
-            quantity_in<std::int32_t>(data_bag, Quantity::grid_cell_first_particle)[cell] +
-            add_to(&quantity_in<std::int32_t>(data_bag, Quantity::grid_cell_particle_counts)[cell],
-                   1);
-        quantity_in<std::int32_t>(data_bag, Quantity::grid_to_particle_mapper)[place] =
-            static_cast<std::int32_t>(particle);
+            bag.get<Quantity::grid_cell_first_particle>()[cell_id] +
+            atomic_add(&bag.get<Quantity::grid_cell_particle_counts>()[cell_id], 1);
+        bag.get<Quantity::grid_to_particle_mapper>()[place] =
+            static_cast<std::int32_t>(particle_id);
     }
 };
 
@@ -118,36 +87,32 @@ struct PlaceParticleInCell
 // Visits the neighbors `home` is home of (scan_particle_particle_neighborhood of the original):
 // counts them, and with `store` writes them in PARTICLE_NEIGHBORS. Returns how many.
 template <bool store>
-__host__ __device__ std::int32_t visit_neighbors(std::size_t home, void **data_bag,
+__host__ __device__ std::int32_t visit_neighbors(std::size_t home_id, DataBag bag,
                                                  const NeighborGrid &grid, Real factor)
 {
-    const std::int32_t home_cell =
-        quantity_in<std::int32_t>(data_bag, Quantity::particle_cell_index)[home];
+    const std::int32_t home_cell = bag.get<Quantity::particle_cell_index>()[home_id];
     if (home_cell < 0)
     {
         return 0; // removed
     }
-    const Real3 *positions = quantity_in<Real3>(data_bag, Quantity::particle_positions);
-    const std::int32_t *mapper =
-        quantity_in<std::int32_t>(data_bag, Quantity::grid_to_particle_mapper);
-    const std::int32_t *first_in_cell =
-        quantity_in<std::int32_t>(data_bag, Quantity::grid_cell_first_particle);
-    const std::int32_t *count_in_cell =
-        quantity_in<std::int32_t>(data_bag, Quantity::grid_cell_particle_counts);
+    const Real3 *positions = bag.get<Quantity::particle_positions>();
+    const std::int32_t *mapper = bag.get<Quantity::grid_to_particle_mapper>();
+    const std::int32_t *first_in_cell = bag.get<Quantity::grid_cell_first_particle>();
+    const std::int32_t *count_in_cell = bag.get<Quantity::grid_cell_particle_counts>();
     NeighborsPair *pairs = nullptr;
     std::int32_t first_pair = 0;
     if constexpr (store)
     {
-        pairs = quantity_in<NeighborsPair>(data_bag, Quantity::particle_neighbors);
-        first_pair =
-            quantity_in<std::int32_t>(data_bag, Quantity::index_of_first_particle_neighbor)[home];
+        pairs = bag.get<Quantity::particle_neighbors>();
+        first_pair = bag.get<Quantity::index_of_first_particle_neighbor>()[home_id];
     }
 
-    const Real home_h = smoothing_length_of(data_bag, home);
-    const Real3 home_position = positions[home];
+    const Real home_h = bag.smoothing_length_of(home_id);
+    const Real3 home_position = positions[home_id];
     // The home is never smaller than its neighbors (0.1% at most), so they are all within
     // factor x home_h: that many cells around
-    const auto steps = static_cast<std::int32_t>(ceil(factor * home_h * Real(1.001) / grid.cell_size));
+    const auto steps =
+        static_cast<std::int32_t>(ceil(factor * home_h * Real(1.001) / grid.cell_size));
     std::int32_t i = 0;
     std::int32_t j = 0;
     std::int32_t k = 0;
@@ -159,37 +124,36 @@ __host__ __device__ std::int32_t visit_neighbors(std::size_t home, void **data_b
     const std::int32_t last_i = clamped(i + steps, grid.cells_x - 1);
     for (std::int32_t near_k = clamped(k - steps, grid.cells_z - 1); near_k <= last_k; ++near_k)
     {
-        for (std::int32_t near_j = clamped(j - steps, grid.cells_y - 1); near_j <= last_j;
-             ++near_j)
+        for (std::int32_t near_j = clamped(j - steps, grid.cells_y - 1); near_j <= last_j; ++near_j)
         {
             for (std::int32_t near_i = clamped(i - steps, grid.cells_x - 1); near_i <= last_i;
                  ++near_i)
             {
-                const std::int32_t cell = cell_number(grid, near_i, near_j, near_k);
-                const std::int32_t first = first_in_cell[cell];
-                const std::int32_t last = first + count_in_cell[cell];
+                const std::int32_t cell_id = cell_number(grid, near_i, near_j, near_k);
+                const std::int32_t first = first_in_cell[cell_id];
+                const std::int32_t last = first + count_in_cell[cell_id];
                 for (std::int32_t place = first; place < last; ++place)
                 {
-                    const std::int32_t near = mapper[place];
-                    const Real near_h = smoothing_length_of(data_bag, near);
+                    const std::int32_t near_id = mapper[place];
+                    const Real near_h = bag.smoothing_length_of(near_id);
                     // The home of the pair: the larger smoothing length, or the lower index
                     const Real difference = (home_h - near_h) / home_h;
                     const bool is_home = fabs(difference) < Real(1e-3)
-                                             ? home < static_cast<std::size_t>(near)
+                                             ? home_id < static_cast<std::size_t>(near_id)
                                              : difference > 0;
                     if (!is_home)
                     {
                         continue;
                     }
-                    const Real3 between = home_position - positions[near];
+                    const Real3 between = home_position - positions[near_id];
                     const Real reach = (home_h + near_h) * Real(0.5) * factor;
                     if (dot_product(between) < reach * reach)
                     {
                         if constexpr (store)
                         {
                             NeighborsPair &pair = pairs[first_pair + found];
-                            pair.home_id = static_cast<std::int32_t>(home);
-                            pair.near_id = near;
+                            pair.home_id = static_cast<std::int32_t>(home_id);
+                            pair.near_id = near_id;
                         }
                         ++found;
                     }
@@ -202,40 +166,39 @@ __host__ __device__ std::int32_t visit_neighbors(std::size_t home, void **data_b
 
 struct CountNeighbors
 {
-    __host__ __device__ static void apply(std::size_t particle, void **data_bag, NeighborGrid grid,
+    __host__ __device__ static void apply(std::size_t particle_id, DataBag bag, NeighborGrid grid,
                                           Real factor)
     {
-        quantity_in<std::int32_t>(data_bag, Quantity::particle_neighbors_count)[particle] =
-            visit_neighbors<false>(particle, data_bag, grid, factor);
+        bag.get<Quantity::particle_neighbors_count>()[particle_id] =
+            visit_neighbors<false>(particle_id, bag, grid, factor);
     }
 };
 
 struct StoreNeighbors
 {
-    __host__ __device__ static void apply(std::size_t particle, void **data_bag, NeighborGrid grid,
+    __host__ __device__ static void apply(std::size_t particle_id, DataBag bag, NeighborGrid grid,
                                           Real factor)
     {
-        (void)visit_neighbors<true>(particle, data_bag, grid, factor);
+        (void)visit_neighbors<true>(particle_id, bag, grid, factor);
     }
 };
 
 struct ResetNumberOfNeighbors
 {
-    __host__ __device__ static void apply(std::size_t particle, void **data_bag)
+    __host__ __device__ static void apply(std::size_t particle_id, DataBag bag)
     {
-        quantity_in<std::int32_t>(data_bag, Quantity::number_of_neighbors)[particle] = 0;
+        bag.get<Quantity::number_of_neighbors>()[particle_id] = 0;
     }
 };
 
 struct CountPair
 {
-    __host__ __device__ static void apply(std::size_t pair, void **data_bag)
+    __host__ __device__ static void apply(std::size_t pair_id, DataBag bag)
     {
-        const NeighborsPair neighbors =
-            quantity_in<NeighborsPair>(data_bag, Quantity::particle_neighbors)[pair];
-        std::int32_t *counts = quantity_in<std::int32_t>(data_bag, Quantity::number_of_neighbors);
-        (void)add_to(&counts[neighbors.home_id], 1);
-        (void)add_to(&counts[neighbors.near_id], 1);
+        const NeighborsPair neighbors = bag.get<Quantity::particle_neighbors>()[pair_id];
+        std::int32_t *counts = bag.get<Quantity::number_of_neighbors>();
+        (void)atomic_add(&counts[neighbors.home_id], 1);
+        (void)atomic_add(&counts[neighbors.near_id], 1);
     }
 };
 
@@ -251,13 +214,13 @@ struct BoundsOrNone
 
 struct BoundsOfParticle
 {
-    void **data_bag;
+    DataBag bag;
 
-    __host__ __device__ BoundsOrNone operator()(std::size_t particle) const
+    __host__ __device__ BoundsOrNone operator()(std::size_t particle_id) const
     {
         BoundsOrNone bounds{};
-        bounds.any = quantity_in<bool>(data_bag, Quantity::particle_is_active)[particle];
-        bounds.lower = quantity_in<Real3>(data_bag, Quantity::particle_positions)[particle];
+        bounds.any = bag.is_active(particle_id);
+        bounds.lower = bag.get<Quantity::particle_positions>()[particle_id];
         bounds.upper = bounds.lower;
         return bounds;
     }
@@ -301,16 +264,17 @@ std::optional<ParticleBounds> launch_active_particles_bounds(void **data_bag, Ru
     BoundsOrNone bounds = none;
     if (run_mode == RunMode::cpu)
     {
-        for (std::size_t particle = 0; particle < number_of_particles; ++particle)
+        for (std::size_t particle_id = 0; particle_id < number_of_particles; ++particle_id)
         {
-            bounds = JoinBounds{}(bounds, BoundsOfParticle{data_bag}(particle));
+            bounds = JoinBounds{}(bounds, BoundsOfParticle{DataBag{data_bag}}(particle_id));
         }
     }
     else if (number_of_particles > 0)
     {
-        bounds = thrust::transform_reduce(thrust::device, thrust::counting_iterator<std::size_t>(0),
-                                          thrust::counting_iterator<std::size_t>(number_of_particles),
-                                          BoundsOfParticle{data_bag}, none, JoinBounds{});
+        bounds =
+            thrust::transform_reduce(thrust::device, thrust::counting_iterator<std::size_t>(0),
+                                     thrust::counting_iterator<std::size_t>(number_of_particles),
+                                     BoundsOfParticle{DataBag{data_bag}}, none, JoinBounds{});
         check_cuda_step(cudaGetLastError(), "bounds of the active particles");
     }
     if (!bounds.any)
@@ -327,22 +291,21 @@ void launch_reset_grid_cell_counts_step(void **data_bag, RunMode run_mode,
                                         std::size_t number_of_cells)
 {
     launch_for_each_particle<ResetCellCount>("reset the grid", run_mode, number_of_cells,
-                                             data_bag);
+                                             DataBag{data_bag});
 }
 
 void launch_count_particles_per_cell_step(void **data_bag, RunMode run_mode,
-                                          std::size_t number_of_particles,
-                                          const NeighborGrid &grid)
+                                          std::size_t number_of_particles, const NeighborGrid &grid)
 {
     launch_for_each_particle<CountParticleInCell>("count the particles per cell", run_mode,
-                                                  number_of_particles, data_bag, grid);
+                                                  number_of_particles, DataBag{data_bag}, grid);
 }
 
 void launch_place_particles_in_cells_step(void **data_bag, RunMode run_mode,
                                           std::size_t number_of_particles)
 {
     launch_for_each_particle<PlaceParticleInCell>("place the particles in their cells", run_mode,
-                                                  number_of_particles, data_bag);
+                                                  number_of_particles, DataBag{data_bag});
 }
 
 std::size_t launch_exclusive_scan(const std::int32_t *input, std::int32_t *output,
@@ -375,31 +338,33 @@ std::size_t launch_exclusive_scan(const std::int32_t *input, std::int32_t *outpu
 }
 
 void launch_count_particle_neighbors_step(void **data_bag, RunMode run_mode,
-                                          std::size_t number_of_particles,
-                                          const NeighborGrid &grid, KernelType kernel_type)
+                                          std::size_t number_of_particles, const NeighborGrid &grid,
+                                          KernelType kernel_type)
 {
     launch_for_each_particle<CountNeighbors>("count the neighbors", run_mode, number_of_particles,
-                                             data_bag, grid, support_radius_factor(kernel_type));
+                                             DataBag{data_bag}, grid,
+                                             support_radius_factor(kernel_type));
 }
 
 void launch_store_particle_neighbors_step(void **data_bag, RunMode run_mode,
-                                          std::size_t number_of_particles,
-                                          const NeighborGrid &grid, KernelType kernel_type)
+                                          std::size_t number_of_particles, const NeighborGrid &grid,
+                                          KernelType kernel_type)
 {
     launch_for_each_particle<StoreNeighbors>("store the neighbors", run_mode, number_of_particles,
-                                             data_bag, grid, support_radius_factor(kernel_type));
+                                             DataBag{data_bag}, grid,
+                                             support_radius_factor(kernel_type));
 }
 
 void launch_reset_number_of_neighbors_step(void **data_bag, RunMode run_mode,
                                            std::size_t number_of_particles)
 {
     launch_for_each_particle<ResetNumberOfNeighbors>("reset the number of neighbors", run_mode,
-                                                     number_of_particles, data_bag);
+                                                     number_of_particles, DataBag{data_bag});
 }
 
 void launch_count_neighbors_of_pairs_step(void **data_bag, RunMode run_mode,
                                           std::size_t number_of_pairs)
 {
     launch_for_each_particle<CountPair>("count the neighbors of each particle", run_mode,
-                                        number_of_pairs, data_bag);
+                                        number_of_pairs, DataBag{data_bag});
 }

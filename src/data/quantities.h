@@ -48,8 +48,12 @@ enum class Quantity : std::uint8_t
     grid_cell_first_particle,         // int32, per cell: where they start in the mapper
     particle_neighbors,               // NeighborsPair, the list of neighbors (each pair once)
     particle_group_smoothing_lengths, // Real, m, per group: kernel factor x size
+    // The density (calculate_particle_densities)
+    sph_kernel_sum, // Real, 1/m3, the sum of the kernel over the particle and its neighbors
+    particle_calculated_densities, // Real, kg/m3, kernel sum x mass (0 if removed)
+    particle_group_masses,         // Real, kg, per group: material density x size^3
 };
-inline constexpr std::size_t number_of_quantities = 14;
+inline constexpr std::size_t number_of_quantities = 17;
 
 // The type of one entry, which is also the type written in the files
 enum class QuantityDataType : std::uint8_t
@@ -171,6 +175,27 @@ inline constexpr std::array<QuantityInfo, number_of_quantities> quantity_table{
             QuantityDataType::real,
             false,
         },
+        {
+            Quantity::sph_kernel_sum,
+            "SPH_KERNEL_SUM",
+            QuantityScope::particle_data,
+            QuantityDataType::real,
+            false,
+        },
+        {
+            Quantity::particle_calculated_densities,
+            "PARTICLE_CALCULATED_DENSITIES",
+            QuantityScope::particle_data,
+            QuantityDataType::real,
+            true,
+        },
+        {
+            Quantity::particle_group_masses,
+            "PARTICLE_GROUP_MASSES",
+            QuantityScope::particle_group_data,
+            QuantityDataType::real,
+            false,
+        },
     },
 };
 
@@ -241,6 +266,39 @@ template <class T> constexpr QuantityDataType data_type_of()
         return QuantityDataType::int16;
     }
 }
+
+// The C++ type of a QuantityDataType (the reverse of data_type_of)
+template <QuantityDataType type> struct CppTypeOf;
+template <> struct CppTypeOf<QuantityDataType::real>
+{
+    using type = Real;
+};
+template <> struct CppTypeOf<QuantityDataType::real3>
+{
+    using type = Real3;
+};
+template <> struct CppTypeOf<QuantityDataType::int16>
+{
+    using type = std::int16_t;
+};
+template <> struct CppTypeOf<QuantityDataType::boolean>
+{
+    using type = bool;
+};
+template <> struct CppTypeOf<QuantityDataType::int32>
+{
+    using type = std::int32_t;
+};
+template <> struct CppTypeOf<QuantityDataType::neighbors_pair>
+{
+    using type = NeighborsPair;
+};
+
+// The C++ type of the entries of a quantity, from its row in quantity_table: e.g.
+// QuantityType<Quantity::particle_positions> is Real3. Used where the quantity is known at
+// compile time (DataBag::get), so a wrong type does not compile.
+template <Quantity quantity>
+using QuantityType = typename CppTypeOf<info_of(quantity).data_type>::type;
 
 // A bool is one byte, which the files store as an 8 bit integer
 static_assert(sizeof(bool) == 1, "PARTICLE_IS_ACTIVE is written as one byte per particle");

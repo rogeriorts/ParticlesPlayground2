@@ -97,7 +97,8 @@ class ParticlesPlaygroundSolver
     //      from its seed point to the faces of its box region),
     //   2. PARTICLE_DATA gets the number of particles, and each array is copied into its
     //      quantity (PARTICLE_POSITIONS, PARTICLE_SIZES, PARTICLE_GROUP_IDS) on the CPU,
-    //   3. the neighbors are searched (on the CPU) for NUMBER_OF_NEIGHBORS, and
+    //   3. the neighbors are searched (on the CPU) for NUMBER_OF_NEIGHBORS, and the density
+    //      of the particles calculated from them (PARTICLE_CALCULATED_DENSITIES), and
     //   4. they are written as the output of time zero: write_output(0) gives
     //      outputs/output0.h5 and outputs/timeset.h5 = { 0 }.
     // Needs a project folder (std::logic_error otherwise). Throws std::runtime_error if there
@@ -128,7 +129,9 @@ class ParticlesPlaygroundSolver
     //      c. the positions with the new velocities (semi-implicit Euler),
     //      d. and when the time is a multiple of the output interval (solver > output_interval),
     //         searches the neighbors (search_particle_neighbors, on the side of the run mode:
-    //         NUMBER_OF_NEIGHBORS), copies the quantities back to the CPU (GPU run mode) and
+    //         NUMBER_OF_NEIGHBORS), calculates the densities (calculate_particle_densities:
+    //         PARTICLE_CALCULATED_DENSITIES), copies the quantities back to the CPU (GPU run
+    //         mode) and
     //         writes them with write_output(time): output<n>.h5, and the time added to
     //         timeset.h5.
     // The time starts at the time of output 0, and outputs 1, 2, ... of an earlier run are
@@ -161,9 +164,12 @@ class ParticlesPlaygroundSolver
   private:
     // Step 1 of initialize(): the particles of every volumetric source, on the helper arrays
     void initialize_volumetric_sources(ParticleInitializationHelper &helper) const;
-    // PARTICLE_GROUP_DATA gets one entry per particle group, and
-    // PARTICLE_GROUP_SMOOTHING_LENGTHS their smoothing lengths, on the CPU (for the search)
+    // PARTICLE_GROUP_DATA gets one entry per particle group, PARTICLE_GROUP_SMOOTHING_LENGTHS
+    // their smoothing lengths (for the search) and PARTICLE_GROUP_MASSES the mass of one of
+    // their particles, density of the material x size^3 (for the density), on the CPU
     void enable_particle_group_quantities();
+    // The neighbor search, then the densities from its pairs, on the side of `run_mode`
+    void search_neighbors_and_calculate_densities(RunMode run_mode);
 
     ParticlesPlaygroundConfiguration configuration;
     QuantitiesManager quantities;

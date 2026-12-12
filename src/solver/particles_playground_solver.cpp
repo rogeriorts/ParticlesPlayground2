@@ -2,6 +2,7 @@
 
 #include <kernels/particle_motion.h>
 #include <solver/neighbor_search.h>
+#include <solver/sph_density.h>
 #include <solver/timestep.h>
 #include <solver/volumetric_source_filling.h>
 
@@ -107,8 +108,8 @@ void ParticlesPlaygroundSolver::initialize()
     enable_all_particles_active(quantities);
     enable_particle_group_quantities();
 
-    // 3. the neighbors, for NUMBER_OF_NEIGHBORS (the data is on the CPU)
-    (void)search_particle_neighbors(quantities, RunMode::cpu, configuration.get_kernel_type());
+    // 3. the neighbors and the densities (the data is on the CPU)
+    search_neighbors_and_calculate_densities(RunMode::cpu);
 
     // 4. written to disk as the output of time zero
     timeset.clear();
@@ -120,18 +121,45 @@ void ParticlesPlaygroundSolver::enable_particle_group_quantities()
 {
     const auto &groups = configuration.get_particle_groups();
     std::vector<Real> smoothing_lengths;
+    std::vector<Real> masses;
     smoothing_lengths.reserve(groups.size());
+    masses.reserve(groups.size());
     for (const ParticleGroupDefinition &group : groups)
     {
+        // The configuration keeps the material of every particle group
+        const auto material = configuration.find_material(group.get_material());
+        if (!material.has_value())
+        {
+            throw std::logic_error("the particle group \"" + group.get_name() +
+                                   "\" refers to a missing material");
+        }
+        const Real density =
+            configuration.get_materials(material->first).at(material->second).get_density();
+        const Real size = group.get_size();
         smoothing_lengths.push_back(group.get_smoothing_length());
+        masses.push_back(density * size * size * size);
     }
-    if (quantities.is_enabled(Quantity::particle_group_smoothing_lengths))
+    for (const Quantity quantity :
+         {Quantity::particle_group_smoothing_lengths, Quantity::particle_group_masses})
     {
-        quantities.disable_quantity(Quantity::particle_group_smoothing_lengths);
+        if (quantities.is_enabled(quantity))
+        {
+            quantities.disable_quantity(quantity);
+        }
     }
     quantities.set_scope_size(QuantityScope::particle_group_data, groups.size());
     quantities.enable_quantity_and_copy_from_source(Quantity::particle_group_smoothing_lengths,
                                                     smoothing_lengths, RunMode::cpu);
+    quantities.enable_quantity_and_copy_from_source(Quantity::particle_group_masses, masses,
+                                                    RunMode::cpu);
+}
+
+void ParticlesPlaygroundSolver::search_neighbors_and_calculate_densities(RunMode run_mode)
+{
+    const KernelType kernel_type = configuration.get_kernel_type();
+    const NeighborSearchSummary neighbors =
+        search_particle_neighbors(quantities, run_mode, kernel_type);
+    calculate_particle_densities(quantities, run_mode, kernel_type, neighbors.number_of_pairs);
 }
 
 int ParticlesPlaygroundSolver::write_output(Real time)
@@ -252,7 +280,7 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
         if (std::abs(time - next_output_time) <= tolerance)
         {
             time = next_output_time; // exactly the multiple of the output interval
-            (void)search_particle_neighbors(quantities, run_mode, configuration.get_kernel_type());
+            search_neighbors_and_calculate_densities(run_mode);
             if (run_mode == RunMode::gpu)
             {
                 copy_quantities(quantities, RunMode::cpu);

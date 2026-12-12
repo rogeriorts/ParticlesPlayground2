@@ -210,7 +210,8 @@ TEST_CASE("the coloring options are solid color and every quantity saved on disk
                         "PARTICLE_POSITIONS (y)", "PARTICLE_POSITIONS (z)", "PARTICLE_SIZES",
                         "PARTICLE_GROUP_IDS", "PARTICLE_VELOCITIES Magnitude",
                         "PARTICLE_VELOCITIES (x)", "PARTICLE_VELOCITIES (y)",
-                        "PARTICLE_VELOCITIES (z)", "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS"});
+                        "PARTICLE_VELOCITIES (z)", "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS",
+                        "PARTICLE_CALCULATED_DENSITIES"});
     CHECK(!options.front().quantity.has_value());
     CHECK(color_component_from_name("y") == ColorComponent::y);
     CHECK(!color_component_from_name("Y").has_value());

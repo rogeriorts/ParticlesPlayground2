@@ -9,6 +9,8 @@ add_library(ppg_solver STATIC
   particles_playground_solver.cpp
   particles_playground_solver.h
   quantities_manager.h
+  sph_density.cpp
+  sph_density.h
   timestep.cpp
   timestep.h
   volumetric_source_filling.cpp

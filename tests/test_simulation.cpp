@@ -351,6 +351,35 @@ TEST_CASE("every output has the number of neighbors of each particle, from the s
     }
 }
 
+TEST_CASE("every output has the density of each particle, from its neighbors")
+{
+    const RunMode run_mode = run_mode_to_test();
+    ParticlesPlaygroundSolver solver;
+    initialize(solver, falling_column(run_mode),
+               run_mode == RunMode::cpu ? "density_cpu" : "density_gpu");
+    (void)solver.start_simulation();
+
+    PlaygroundIOManager reader;
+    reader.set_project_folder(solver.get_io_manager().get_project_folder(), IOMode::read);
+    // Water (1000 kg/m3) in a lattice of 9 x 9 x 9 particles of 0.01 m (mass 1 g), smoothing
+    // length 1.3 x 0.01 m, Wendland: the center has the lattice sum of the kernel, 1009.5 kg/m3,
+    // a corner about a quarter of it. The block falls as one, so every output has the same.
+    const std::size_t center = 4 + (9 * 4) + (81 * 4);
+    for (const int output : {0, 5})
+    {
+        QuantitiesManager read;
+        reader.read_output(output, read);
+        REQUIRE(read.is_enabled(Quantity::particle_calculated_densities));
+        const Real *densities =
+            read.get_quantity<Real>(Quantity::particle_calculated_densities, RunMode::cpu);
+        CHECK(densities[center] == Approx(1009.5).epsilon(1e-4));
+        CHECK(densities[0] < 0.5 * densities[center]);
+        CHECK(densities[0] > 0.1 * densities[center]);
+        // the kernel sum stays in memory, not in the files
+        CHECK(!read.is_enabled(Quantity::sph_kernel_sum));
+    }
+}
+
 TEST_CASE("the CPU and the GPU give the same simulation")
 {
     if (!has_gpu())
@@ -379,6 +408,14 @@ TEST_CASE("the CPU and the GPU give the same simulation")
         Quantity::number_of_neighbors, RunMode::cpu);
     CHECK(
         std::equal(cpu_neighbors, cpu_neighbors + on_cpu.get_number_of_particles(), gpu_neighbors));
+    const Real *cpu_densities = on_cpu.get_quantities().get_quantity<Real>(
+        Quantity::particle_calculated_densities, RunMode::cpu);
+    const Real *gpu_densities = on_gpu.get_quantities().get_quantity<Real>(
+        Quantity::particle_calculated_densities, RunMode::cpu);
+    for (std::size_t index = 0; index < on_cpu.get_number_of_particles(); ++index)
+    {
+        CHECK(gpu_densities[index] == Approx(cpu_densities[index]).epsilon(1e-9));
+    }
 }
 
 TEST_CASE("the progress callback sees each output and can stop the simulation")

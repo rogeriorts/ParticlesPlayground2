@@ -916,6 +916,18 @@ numbers, they are not deleted: the timeset lists the outputs of the last run.
 > output files, to the steps of "Running the simulation", and to the
 > `color_by` choices (it is a quantity saved on disk, so **Color by** lists it).
 
+> **TODO (docs):** the outputs have a new dataset `PARTICLE_CALCULATED_DENSITIES`
+> in `PARTICLE_DATA` (real numbers, kg/m3): the SPH density of each particle,
+> its mass times the sum of the kernel over itself and its neighbors. The mass of
+> a particle is the `density` of the material of its particle group times
+> `size`^3. Inside a block of particles at rest it is close to the density of
+> the material (for water, `size` 0.01 and `kernel_factor` 1.3: about 1009.5
+> kg/m3 with Wendland, 999.9 with the quintic); near the free surface it is
+> lower (a corner of a block has about a quarter). Removed particles have 0. It
+> is computed after the neighbor search, just before every output, also output
+> 0. Add it to the table of the output files, to the steps of "Running the
+> simulation" and to the `color_by` choices (**Color by** lists it).
+
 **Running the simulation.** After **Initialize Simulation**, press **Start
 Simulation** on the Solver page. The window then:
 

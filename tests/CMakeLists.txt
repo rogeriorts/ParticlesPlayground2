@@ -22,6 +22,8 @@ list(APPEND TESTS_LIST
   test_timestep
   test_simulation
   test_neighbor_search
+  test_sph_density
+  test_data_bag
 )
 
 foreach(test IN LISTS TESTS_LIST)

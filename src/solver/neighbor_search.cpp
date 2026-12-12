@@ -17,43 +17,6 @@ double cells_along(Real extent, Real cell_size)
     return std::floor(static_cast<double>(extent) / static_cast<double>(cell_size)) + 1.0;
 }
 
-void require_on(const QuantitiesManager &quantities, Quantity quantity, RunMode run_mode)
-{
-    if (!quantities.is_enabled(quantity) || !quantities.is_on(quantity, run_mode))
-    {
-        throw std::logic_error("neighbor search: " + std::string(name_of(quantity)) +
-                               " is not on the " + (run_mode == RunMode::cpu ? "CPU" : "GPU"));
-    }
-}
-
-// Makes a quantity of the search be on that side: enabled there (zeros) if it is not enabled,
-// or copied there
-void enable_on(QuantitiesManager &quantities, Quantity quantity, RunMode run_mode)
-{
-    if (!quantities.is_enabled(quantity))
-    {
-        if (info_of(quantity).data_type == QuantityDataType::neighbors_pair)
-        {
-            quantities.enable_quantity<NeighborsPair>(quantity, run_mode);
-        }
-        else
-        {
-            quantities.enable_quantity<std::int32_t>(quantity, run_mode);
-        }
-    }
-    else if (!quantities.is_on(quantity, run_mode))
-    {
-        if (run_mode == RunMode::gpu)
-        {
-            quantities.copy_quantity_to_gpu(quantity);
-        }
-        else
-        {
-            quantities.copy_quantity_to_cpu(quantity);
-        }
-    }
-}
-
 // The largest smoothing length of the groups (from the CPU copy, made if there is none)
 Real largest_smoothing_length(QuantitiesManager &quantities)
 {
@@ -120,7 +83,7 @@ NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, R
              Quantity::particle_group_smoothing_lengths,
          })
     {
-        require_on(quantities, quantity, run_mode);
+        quantities.require_on(quantity, run_mode, "neighbor search");
     }
     const std::size_t number_of_particles = quantities.get_scope_size(QuantityScope::particle_data);
     if (number_of_particles > largest_index)
@@ -138,7 +101,7 @@ NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, R
              Quantity::particle_neighbors,
          })
     {
-        enable_on(quantities, quantity, run_mode);
+        quantities.make_available_on(quantity, run_mode);
     }
 
     NeighborSearchSummary summary;
