@@ -28,6 +28,9 @@
             "dimensions": { "x": 0.1, "y": 0.2, "z": 0.1 }
         }
     ],
+    "geometries": [
+        { "name": "open box", "file": "open_box.stl" }
+    ],
     "materials": {
         "fluid_materials": [
             {

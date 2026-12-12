@@ -5,6 +5,7 @@
 #include <data/kernel_type.h>
 #include <data/material_definition.h>
 #include <data/particle_coloring.h>
+#include <data/geometry_definition.h>
 #include <data/particle_group_definition.h>
 #include <data/playground_smart_box_definition.h>
 #include <data/run_mode.h>
@@ -22,6 +23,8 @@
 // valid at all times:
 //   - every box has a non empty name and a defined geometry,
 //   - box names are unique,
+//   - every geometry has a non empty, unique name and a file (whether the file can be read is
+//     checked by who reads it, not here),
 //   - the domain, if any, is the name of an existing box,
 //   - the ruler of the domain has from 1 to max_ruler_divisions divisions,
 //   - every volumetric source has a non empty, unique name, the name of an existing particle
@@ -221,6 +224,20 @@ class ParticlesPlaygroundConfiguration
     // std::runtime_error if the quantity is not saved on disk.
     void set_particles_coloring(const ParticleColoring &coloring);
 
+    // --- geometries (triangles of STL files) -----------------------------------------
+    [[nodiscard]] const std::vector<GeometryDefinition> &get_geometries() const
+    {
+        return geometries;
+    }
+    // Index of the geometry with this name, if there is one.
+    [[nodiscard]] std::optional<std::size_t> find_geometry(const std::string &name) const;
+    // Adds a geometry at the end of the list.
+    void add_geometry(GeometryDefinition geometry);
+    // Replaces the geometry at `index`. Throws std::out_of_range for a bad index.
+    void replace_geometry(std::size_t index, GeometryDefinition geometry);
+    // Removes the geometry at `index`. Throws std::out_of_range for a bad index.
+    void remove_geometry(std::size_t index);
+
     // --- materials -------------------------------------------------------------------
     // The fluid materials or the solid materials, in the order of the file.
     [[nodiscard]] const std::vector<MaterialDefinition> &get_materials(MaterialType type) const;
@@ -270,11 +287,11 @@ class ParticlesPlaygroundConfiguration
     [[nodiscard]] Real3 get_seed_point(std::size_t index) const;
 
     // The top-level keys of the configuration file in their fixed order: project_name,
-    // global_settings, box_regions, materials, particle_groups, sources, domain, solver,
-    // particles. It is the order of the items of the project tree (Project, Global Settings,
-    // Regions, Materials, Particle Groups, Sources, Domain, Solver, Particles), which are built
-    // from this list, and the order in which write_file writes them. A file written by hand may
-    // have them in any order.
+    // global_settings, box_regions, geometries, materials, particle_groups, sources, domain,
+    // solver, particles. It is the order of the items of the project tree (Project, Global
+    // Settings, Regions, Geometries, Materials, Particle Groups, Sources, Domain, Solver,
+    // Particles), which are built from this list, and the order in which write_file writes them. A
+    // file written by hand may have them in any order.
     [[nodiscard]] static std::vector<std::string> top_level_keys();
 
     // Every json key of the configuration file. A test checks that each one is documented in
@@ -286,6 +303,9 @@ class ParticlesPlaygroundConfiguration
     // so that a box may keep its own name.
     void check_new_box(const PlaygroundSmartBoxDefinition &box,
                        std::optional<std::size_t> replaced_index) const;
+    // Checks a geometry before it enters the list, like check_new_box.
+    void check_new_geometry(const GeometryDefinition &geometry,
+                            std::optional<std::size_t> replaced_index) const;
     // Checks a material before it enters a list. `replaced` is the material it replaces.
     void check_new_material(const MaterialDefinition &material,
                             std::optional<std::pair<MaterialType, std::size_t>> replaced) const;
@@ -300,6 +320,7 @@ class ParticlesPlaygroundConfiguration
     std::string project_name;
     std::vector<PlaygroundSmartBoxDefinition> box_regions;
     std::string domain_name;
+    std::vector<GeometryDefinition> geometries;
     int domain_ruler_divisions{default_ruler_divisions};
     std::vector<VolumetricSource> volumetric_sources;
     std::vector<MaterialDefinition> fluid_materials;

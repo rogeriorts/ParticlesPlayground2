@@ -61,8 +61,9 @@ class ConfigurationDocument
     {
         return added_defaults;
     }
-    // Saves to the current file. Throws std::logic_error if the document has no file yet (use
-    // save_as), and std::runtime_error if writing fails (the document stays modified).
+    // Saves to the current file. save_as to another folder rewrites the relative STL paths, so
+    // they still lead to the same files. Throws std::logic_error if the document has no file yet
+    // (use save_as), and std::runtime_error if writing fails (the document stays modified).
     void save();
     void save_as(const std::filesystem::path &json_path);
 
@@ -155,7 +156,8 @@ class ConfigurationDocument
                       const std::vector<std::size_t> &sources,
                       const std::vector<std::size_t> &fluid_materials = {},
                       const std::vector<std::size_t> &solid_materials = {},
-                      const std::vector<std::size_t> &particle_groups = {});
+                      const std::vector<std::size_t> &particle_groups = {},
+                      const std::vector<std::size_t> &geometries = {});
 
     // --- particle groups -------------------------------------------------------------
     // Adds a group with a free name ("particle group", "particle group 2", ...), size 0.01 m,
@@ -170,6 +172,22 @@ class ConfigurationDocument
     void set_particle_groups_material(const std::vector<std::size_t> &groups,
                                       const std::string &material_name);
     [[nodiscard]] std::string free_particle_group_name(const std::string &base) const;
+
+    // --- geometries (STL files) ------------------------------------------------------
+    // The folder relative STL paths are taken from: the folder of the file (empty without one)
+    [[nodiscard]] std::filesystem::path get_folder() const
+    {
+        return file_path.parent_path();
+    }
+    // Adds a geometry of this STL file, named after it ("open_box", "open_box 2", ...), and
+    // returns its index. The path is written relative to the folder of the configuration file
+    // when the file is inside it.
+    std::size_t add_geometry(const std::filesystem::path &stl_path);
+    // Does nothing if the geometry is the same as the current one.
+    void replace_geometry(std::size_t index, GeometryDefinition geometry);
+    // Another STL file for a geometry, its path written as by add_geometry.
+    void set_geometry_file(std::size_t index, const std::filesystem::path &stl_path);
+    [[nodiscard]] std::string free_geometry_name(const std::string &base) const;
 
     // --- materials -------------------------------------------------------------------
     // Adds a material with a free name ("fluid", "fluid 2", ... or "solid", ...) and default

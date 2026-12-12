@@ -845,6 +845,16 @@ by `build_scene`, so edits do not rebuild it; only its opacity
 (`particles > visualization_settings > opacity`, read in `set_configuration`)
 is set again. `clear_particles()`, or quantities without positions, remove it.
 
+> **TODO (docs):** geometries: `GeometryDefinition` (`data/geometry_definition.h`,
+> with `geometry_file_path` / `geometry_file_text`), `Triangle`
+> (`data/triangle.h`), `read_stl_file` (`solver/stl_file.h`: binary when the
+> size matches the triangle count, else ASCII; normals not kept; our own reader
+> instead of the original's binary only `parse_stl`, so the solver can use the
+> triangles later without VTK). The post processor loads the files in
+> `set_configuration` (relative to `set_geometry_folder`), rereads only changed
+> ones, keeps each one's error in `get_geometries()`, and draws one actor per
+> geometry. Tests: `test_geometries.cpp`, `test_post_processor_geometries.cpp`.
+
 **Coloring the particles.** `set_particles` also copies every enabled quantity
 saved on disk into a point array of the same `vtkPolyData`, named after the
 quantity (3 components for a `Real3`). `apply_particle_coloring()` (run by

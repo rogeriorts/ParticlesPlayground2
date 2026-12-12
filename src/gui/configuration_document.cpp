@@ -50,7 +50,18 @@ void ConfigurationDocument::save()
 
 void ConfigurationDocument::save_as(const std::filesystem::path &json_path)
 {
-    configuration.write_file(json_path); // throws first: the file name does not change on error
+    // The STL paths, written for the new folder
+    ParticlesPlaygroundConfiguration moved = configuration;
+    const std::filesystem::path new_folder = json_path.parent_path();
+    for (std::size_t index = 0; index < moved.get_geometries().size(); ++index)
+    {
+        GeometryDefinition geometry = moved.get_geometries().at(index);
+        geometry.set_file(
+            geometry_file_text(geometry_file_path(geometry, get_folder()), new_folder));
+        moved.replace_geometry(index, std::move(geometry));
+    }
+    moved.write_file(json_path); // throws first: the file name does not change on error
+    configuration = std::move(moved);
     file_path = json_path;
     modified = false;
 }
@@ -526,7 +537,8 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
                                          const std::vector<std::size_t> &sources,
                                          const std::vector<std::size_t> &fluid_materials,
                                          const std::vector<std::size_t> &solid_materials,
-                                         const std::vector<std::size_t> &particle_groups)
+                                         const std::vector<std::size_t> &particle_groups,
+                                         const std::vector<std::size_t> &geometries)
 {
     edit_copy(
         [&](ParticlesPlaygroundConfiguration &edited)
@@ -571,9 +583,57 @@ void ConfigurationDocument::remove_items(const std::vector<std::size_t> &boxes,
                     removed_material = true;
                 }
             }
+            std::vector<std::size_t> sorted_geometries = geometries;
+            std::sort(sorted_geometries.rbegin(), sorted_geometries.rend());
+            sorted_geometries.erase(std::unique(sorted_geometries.begin(), sorted_geometries.end()),
+                                    sorted_geometries.end());
+            for (const std::size_t index : sorted_geometries)
+            {
+                edited.remove_geometry(index);
+            }
             return !sorted_sources.empty() || !sorted_groups.empty() || !sorted_boxes.empty() ||
-                   removed_material;
+                   !sorted_geometries.empty() || removed_material;
         });
+}
+
+std::string ConfigurationDocument::free_geometry_name(const std::string &base) const
+{
+    std::string name = base;
+    for (int number = 2; configuration.find_geometry(name).has_value(); ++number)
+    {
+        name = base + " " + std::to_string(number);
+    }
+    return name;
+}
+
+std::size_t ConfigurationDocument::add_geometry(const std::filesystem::path &stl_path)
+{
+    const std::string stem = stl_path.stem().u8string();
+    GeometryDefinition geometry;
+    geometry.set_name(free_geometry_name(stem.empty() ? std::string("geometry") : stem));
+    geometry.set_file(geometry_file_text(stl_path, get_folder()));
+    configuration.add_geometry(std::move(geometry));
+    modified = true;
+    return configuration.get_geometries().size() - 1;
+}
+
+void ConfigurationDocument::replace_geometry(std::size_t index, GeometryDefinition geometry)
+{
+    const GeometryDefinition &current = configuration.get_geometries().at(index);
+    if (geometry.get_name() == current.get_name() && geometry.get_file() == current.get_file())
+    {
+        return; // nothing changed
+    }
+    configuration.replace_geometry(index, std::move(geometry));
+    modified = true;
+}
+
+void ConfigurationDocument::set_geometry_file(std::size_t index,
+                                              const std::filesystem::path &stl_path)
+{
+    GeometryDefinition geometry = configuration.get_geometries().at(index);
+    geometry.set_file(geometry_file_text(stl_path, get_folder()));
+    replace_geometry(index, std::move(geometry));
 }
 
 std::size_t ConfigurationDocument::add_material(MaterialType type)

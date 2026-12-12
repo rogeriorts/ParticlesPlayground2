@@ -346,6 +346,10 @@ void MainWindow::build_menus()
     connect(duplicate_box_action, &QAction::triggered, this, &MainWindow::on_duplicate_box);
 
     edit_menu->addSeparator();
+    add_geometry_action = edit_menu->addAction(tr("Add S&TL file..."));
+    connect(add_geometry_action, &QAction::triggered, this, &MainWindow::on_add_geometry);
+
+    edit_menu->addSeparator();
     add_fluid_material_action = edit_menu->addAction(tr("Add &fluid material"));
     connect(add_fluid_material_action, &QAction::triggered, this,
             [this] { on_add_material(MaterialType::fluid); });
@@ -426,6 +430,8 @@ QWidget *MainWindow::build_project_tree()
     // ParticlesPlaygroundConfiguration::top_level_keys(), the order the file is written in
     project_item = make_tree_item(nullptr, tr("Project"), TreeNode::project);
     regions_item = make_tree_item(nullptr, tr("Regions"), TreeNode::regions);
+    geometries_item = make_tree_item(nullptr, tr("Geometries"), TreeNode::geometries);
+    geometries_item->setToolTip(0, tr("geometries: right-click to add an STL file"));
     domain_item = make_tree_item(nullptr, tr("Domain"), TreeNode::domain);
     sources_item = make_tree_item(nullptr, tr("Sources"), TreeNode::sources);
     materials_item = make_tree_item(nullptr, tr("Materials"), TreeNode::materials);
@@ -440,15 +446,11 @@ QWidget *MainWindow::build_project_tree()
     particles_item = make_tree_item(nullptr, tr("Particles"), TreeNode::particles);
     particles_item->setToolTip(0, tr("particles: how the particles are drawn in the 3D view"));
     const std::map<std::string, QTreeWidgetItem *> item_of_key{
-        {"project_name", project_item},
-        {"box_regions", regions_item},
-        {"domain", domain_item},
-        {"materials", materials_item},
-        {"particle_groups", groups_item},
-        {"sources", sources_item},
-        {"global_settings", global_settings_item},
-        {"solver", solver_item},
-        {"particles", particles_item},
+        {"project_name", project_item},  {"box_regions", regions_item},
+        {"geometries", geometries_item}, {"domain", domain_item},
+        {"materials", materials_item},   {"particle_groups", groups_item},
+        {"sources", sources_item},       {"global_settings", global_settings_item},
+        {"solver", solver_item},         {"particles", particles_item},
     };
     for (const std::string &key : ParticlesPlaygroundConfiguration::top_level_keys())
     {
@@ -491,6 +493,7 @@ QWidget *MainWindow::build_settings_editor()
     source_page = build_source_page();
     material_page = build_material_page();
     group_page = build_group_page();
+    geometry_page = build_geometry_page();
     global_settings_page = build_global_settings_page();
     solver_page = build_solver_page();
     particles_page = build_particles_page();
@@ -502,6 +505,7 @@ QWidget *MainWindow::build_settings_editor()
              source_page,
              material_page,
              group_page,
+             geometry_page,
              global_settings_page,
              solver_page,
              particles_page,
@@ -851,6 +855,34 @@ QWidget *MainWindow::build_group_page()
     return make_page(this, form, nullptr);
 }
 
+QWidget *MainWindow::build_geometry_page()
+{
+    auto *form = new QFormLayout();
+    geometry_name_edit = new QLineEdit();
+    geometry_name_edit->setToolTip(tr("name in the configuration file"));
+    form->addRow(tr("Name"), geometry_name_edit);
+
+    geometry_file_edit = new QLineEdit();
+    geometry_file_edit->setToolTip(tr("file in the configuration file: the STL file, relative to "
+                                      "the folder of the configuration file or absolute"));
+    geometry_browse_button = new QPushButton(tr("Browse..."));
+    auto *file_row = new QHBoxLayout();
+    file_row->addWidget(geometry_file_edit, 1);
+    file_row->addWidget(geometry_browse_button);
+    form->addRow(tr("STL file"), file_row);
+
+    geometry_information = new QLabel();
+    geometry_information->setWordWrap(true);
+    form->addRow(geometry_information);
+
+    connect(geometry_name_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_geometry_name_edited);
+    connect(geometry_file_edit, &QLineEdit::editingFinished, this,
+            &MainWindow::on_geometry_file_edited);
+    connect(geometry_browse_button, &QPushButton::clicked, this, &MainWindow::on_geometry_browse);
+    return make_page(this, form, nullptr);
+}
+
 // --- files -------------------------------------------------------------------------
 
 void MainWindow::new_file()
@@ -864,6 +896,7 @@ void MainWindow::new_file()
     refresh_outputs(std::nullopt);
     refresh(CameraUpdate::reset, {TreeNode::project});
     regions_item->setExpanded(true);
+    geometries_item->setExpanded(true);
     sources_item->setExpanded(true);
     materials_item->setExpanded(true);
     groups_item->setExpanded(true);
@@ -895,6 +928,7 @@ bool MainWindow::open_file(const QString &path)
     refresh_outputs(std::nullopt);
     show_output(0);
     regions_item->setExpanded(true);
+    geometries_item->setExpanded(true);
     sources_item->setExpanded(true);
     materials_item->setExpanded(true);
     groups_item->setExpanded(true);
@@ -983,7 +1017,8 @@ bool MainWindow::save_as()
                              to_qstring(error.what()));
         return false;
     }
-    update_title();
+    // the STL paths are written for the new folder
+    refresh(CameraUpdate::keep, lead_selection());
     show_status(tr("Saved %1").arg(path));
     session_log.event("Saved as " + document.get_file_path().string());
     return true;
@@ -1061,6 +1096,13 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
         }
     }
 
+    const auto &geometries = configuration.get_geometries();
+    if (selection.node == TreeNode::geometry && selection.index >= geometries.size())
+    {
+        selection = geometries.empty() ? TreeSelection{TreeNode::geometries}
+                                       : TreeSelection{TreeNode::geometry, geometries.size() - 1};
+    }
+
     refreshing = true;
     // The top-level items stay (so Regions keeps its expanded or collapsed state); the box
     // regions are rebuilt.
@@ -1083,6 +1125,12 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
     {
         make_tree_item(materials_item, to_qstring(solids.at(index).get_name()) + tr("  (solid)"),
                        TreeNode::solid_material, index);
+    }
+    qDeleteAll(geometries_item->takeChildren());
+    for (std::size_t index = 0; index < geometries.size(); ++index)
+    {
+        make_tree_item(geometries_item, to_qstring(geometries.at(index).get_name()),
+                       TreeNode::geometry, index);
     }
     qDeleteAll(groups_item->takeChildren());
     for (std::size_t index = 0; index < groups.size(); ++index)
@@ -1107,9 +1155,11 @@ void MainWindow::refresh(CameraUpdate camera, TreeSelection selection,
     }
     refreshing = false;
 
-    refresh_settings_editor();
-
+    // The view first: it reads the STL files, which the Settings Editor tells about
+    post_processor->set_geometry_folder(document.get_folder());
     post_processor->set_configuration(configuration, camera);
+    report_geometries();
+    refresh_settings_editor();
     show_selection_in_3d(selected_items());
     update_title();
     update_actions();
@@ -1233,7 +1283,13 @@ void MainWindow::refresh_settings_editor()
         refresh_group_page(selected_indices(TreeNode::particle_group), selection.index);
         settings_pages->setCurrentWidget(group_page);
         break;
+    case TreeNode::geometry:
+        settings_title->setText((items.size() > 1 ? tr("Geometries") : tr("Geometry")) + count);
+        refresh_geometry_page(selected_indices(TreeNode::geometry), selection.index);
+        settings_pages->setCurrentWidget(geometry_page);
+        break;
     case TreeNode::regions:
+    case TreeNode::geometries:
     case TreeNode::sources:
     case TreeNode::materials:
     case TreeNode::particle_groups:
@@ -1244,6 +1300,58 @@ void MainWindow::refresh_settings_editor()
         break;
     }
     refreshing = false;
+}
+
+void MainWindow::refresh_geometry_page(const std::vector<std::size_t> &geometries, std::size_t lead)
+{
+    const auto &all = document.get_configuration().get_geometries();
+    const bool one = geometries.size() <= 1;
+    const GeometryDefinition &geometry = all.at(lead);
+    // Names are unique and each has its own file: they are edited one at a time
+    geometry_name_edit->setEnabled(one);
+    geometry_file_edit->setEnabled(one);
+    geometry_browse_button->setEnabled(one);
+    geometry_name_edit->setText(one ? to_qstring(geometry.get_name()) : tr("(several)"));
+    geometry_file_edit->setText(one ? to_qstring(geometry.get_file()) : tr("(several)"));
+    geometry_information->setStyleSheet(QString());
+    geometry_information->clear();
+    const auto &views = post_processor->get_geometries();
+    if (one && lead < views.size())
+    {
+        const GeometryView &shown = views[lead];
+        if (shown.error.empty())
+        {
+            geometry_information->setText(tr("%1 triangles").arg(shown.triangles.size()));
+        }
+        else
+        {
+            geometry_information->setStyleSheet(QStringLiteral("color: red"));
+            geometry_information->setText(to_qstring(shown.error));
+        }
+    }
+}
+
+void MainWindow::report_geometries()
+{
+    std::vector<std::string> lines;
+    for (const GeometryView &shown : post_processor->get_geometries())
+    {
+        const std::string what = shown.error.empty()
+                                     ? std::to_string(shown.triangles.size()) + " triangles from " +
+                                           shown.path.u8string()
+                                     : shown.error;
+        lines.push_back("Geometry \"" + shown.name + "\": " + what);
+    }
+    // Only what is new, so editing other things does not repeat them
+    for (const std::string &line : lines)
+    {
+        if (std::find(reported_geometries.begin(), reported_geometries.end(), line) ==
+            reported_geometries.end())
+        {
+            session_log.event(line);
+        }
+    }
+    reported_geometries = std::move(lines);
 }
 
 void MainWindow::refresh_box_page(const std::vector<std::size_t> &boxes, std::size_t lead)
@@ -1433,9 +1541,14 @@ void MainWindow::show_selection_in_3d(const std::vector<TreeSelection> &selectio
     const ParticlesPlaygroundConfiguration &configuration = document.get_configuration();
     std::vector<std::size_t> boxes;
     std::vector<Real3> markers;
+    std::vector<std::size_t> geometries;
     for (const TreeSelection &item : selection)
     {
-        if (item.node == TreeNode::box)
+        if (item.node == TreeNode::geometry)
+        {
+            geometries.push_back(item.index);
+        }
+        else if (item.node == TreeNode::box)
         {
             boxes.push_back(item.index);
         }
@@ -1453,6 +1566,7 @@ void MainWindow::show_selection_in_3d(const std::vector<TreeSelection> &selectio
     }
     post_processor->set_highlighted_boxes(boxes);
     post_processor->set_markers(markers);
+    post_processor->set_highlighted_geometries(geometries);
     view->renderWindow()->Render();
 }
 
@@ -1470,7 +1584,7 @@ void MainWindow::update_actions()
     {
         return item.node == TreeNode::box || item.node == TreeNode::source ||
                item.node == TreeNode::fluid_material || item.node == TreeNode::solid_material ||
-               item.node == TreeNode::particle_group;
+               item.node == TreeNode::particle_group || item.node == TreeNode::geometry;
     };
     const bool all_deletable = !items.empty() && std::all_of(items.begin(), items.end(), deletable);
     duplicate_box_action->setEnabled(items.size() == 1 && items.front().node == TreeNode::box);
@@ -1494,6 +1608,10 @@ void MainWindow::update_actions()
         else if (node == TreeNode::particle_group)
         {
             text = tr("&Delete particle group");
+        }
+        else if (node == TreeNode::geometry)
+        {
+            text = tr("&Delete geometry");
         }
         delete_box_action->setText(text);
     }
@@ -1574,6 +1692,10 @@ QTreeWidgetItem *MainWindow::tree_item(TreeSelection selection) const
         return sources_item;
     case TreeNode::source:
         return sources_item->child(static_cast<int>(selection.index));
+    case TreeNode::geometries:
+        return geometries_item;
+    case TreeNode::geometry:
+        return geometries_item->child(static_cast<int>(selection.index));
     case TreeNode::particle_groups:
         return groups_item;
     case TreeNode::particle_group:
@@ -1653,6 +1775,14 @@ void MainWindow::fill_tree_menu(QMenu &menu, TreeNode node) const
     if (node == TreeNode::box)
     {
         menu.addAction(duplicate_box_action);
+        menu.addAction(delete_box_action);
+    }
+    if (node == TreeNode::geometries || node == TreeNode::geometry)
+    {
+        menu.addAction(add_geometry_action);
+    }
+    if (node == TreeNode::geometry)
+    {
         menu.addAction(delete_box_action);
     }
     if (node == TreeNode::materials || node == TreeNode::fluid_material ||
@@ -1772,6 +1902,11 @@ bool MainWindow::save_manual_screenshots(const QString &folder)
     if (document.has_file())
     {
         initialize_simulation();
+        if (!configuration.get_geometries().empty())
+        {
+            saved =
+                save({TreeNode::geometry, 0}, QStringLiteral("ui_geometry.png"), false) && saved;
+        }
         saved = save({TreeNode::particles}, QStringLiteral("ui_particles.png"), false) && saved;
         // Colored by the height (an edit of the copy in tmp\, which is never saved)
         try_edit(
@@ -2185,7 +2320,9 @@ void MainWindow::on_delete_selected()
     const std::vector<std::size_t> fluids = selected_indices(TreeNode::fluid_material);
     const std::vector<std::size_t> solids = selected_indices(TreeNode::solid_material);
     const std::vector<std::size_t> groups = selected_indices(TreeNode::particle_group);
-    if (boxes.empty() && sources.empty() && fluids.empty() && solids.empty() && groups.empty())
+    const std::vector<std::size_t> geometries = selected_indices(TreeNode::geometry);
+    if (boxes.empty() && sources.empty() && fluids.empty() && solids.empty() && groups.empty() &&
+        geometries.empty())
     {
         return;
     }
@@ -2194,6 +2331,10 @@ void MainWindow::on_delete_selected()
     if (!boxes.empty())
     {
         next = {TreeNode::box, boxes.front()};
+    }
+    else if (!geometries.empty())
+    {
+        next = {TreeNode::geometry, geometries.front()};
     }
     else if (!sources.empty())
     {
@@ -2212,9 +2353,9 @@ void MainWindow::on_delete_selected()
         next = {TreeNode::solid_material, solids.front()};
     }
     try_edit(
-        [this, &boxes, &sources, &fluids, &solids, &groups, &next]
+        [this, &boxes, &sources, &fluids, &solids, &groups, &geometries, &next]
         {
-            document.remove_items(boxes, sources, fluids, solids, groups);
+            document.remove_items(boxes, sources, fluids, solids, groups, geometries);
             return next;
         });
 }
@@ -2232,6 +2373,90 @@ void MainWindow::on_add_particle_group()
     try_edit([this]
              { return TreeSelection{TreeNode::particle_group, document.add_particle_group()}; });
     groups_item->setExpanded(true); // show the new group
+}
+
+void MainWindow::on_add_geometry()
+{
+    const QStringList files =
+        QFileDialog::getOpenFileNames(this, tr("Add STL files"), to_qstring(document.get_folder()),
+                                      tr("STL files (*.stl);;All files (*)"));
+    for (const QString &file : files)
+    {
+        try_edit(
+            [this, &file]
+            {
+                return TreeSelection{
+                    TreeNode::geometry,
+                    document.add_geometry(to_path(QFileInfo(file).absoluteFilePath())),
+                };
+            });
+    }
+    if (!files.isEmpty())
+    {
+        geometries_item->setExpanded(true); // show the new geometries
+        post_processor->reset_camera();     // a new geometry may be anywhere
+        view->renderWindow()->Render();
+    }
+}
+
+void MainWindow::on_geometry_name_edited()
+{
+    const TreeSelection selection = lead_selection();
+    if (refreshing || selection.node != TreeNode::geometry || !geometry_name_edit->isModified())
+    {
+        return;
+    }
+    GeometryDefinition geometry = document.get_configuration().get_geometries().at(selection.index);
+    geometry.set_name(geometry_name_edit->text().toStdString());
+    try_edit(
+        [this, &selection, &geometry]
+        {
+            document.replace_geometry(selection.index, geometry);
+            return selection;
+        });
+}
+
+void MainWindow::on_geometry_file_edited()
+{
+    const TreeSelection selection = lead_selection();
+    if (refreshing || selection.node != TreeNode::geometry || !geometry_file_edit->isModified())
+    {
+        return;
+    }
+    GeometryDefinition geometry = document.get_configuration().get_geometries().at(selection.index);
+    geometry.set_file(geometry_file_edit->text().toStdString());
+    try_edit(
+        [this, &selection, &geometry]
+        {
+            document.replace_geometry(selection.index, geometry);
+            return selection;
+        });
+}
+
+void MainWindow::on_geometry_browse()
+{
+    const TreeSelection selection = lead_selection();
+    if (selection.node != TreeNode::geometry)
+    {
+        return;
+    }
+    const GeometryDefinition &geometry =
+        document.get_configuration().get_geometries().at(selection.index);
+    const QString file = QFileDialog::getOpenFileName(
+        this, tr("Choose an STL file"),
+        to_qstring(geometry_file_path(geometry, document.get_folder())),
+        tr("STL files (*.stl);;All files (*)"));
+    if (file.isEmpty())
+    {
+        return;
+    }
+    try_edit(
+        [this, &selection, &file]
+        {
+            document.set_geometry_file(selection.index,
+                                       to_path(QFileInfo(file).absoluteFilePath()));
+            return selection;
+        });
 }
 
 void MainWindow::on_group_name_edited()

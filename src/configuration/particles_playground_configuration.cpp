@@ -25,6 +25,8 @@ constexpr const char *key_center = "center";
 constexpr const char *key_dimensions = "dimensions";
 constexpr const char *key_lower_limit = "lower_limit";
 constexpr const char *key_upper_limit = "upper_limit";
+constexpr const char *key_geometries = "geometries";
+constexpr const char *key_file = "file";
 constexpr const char *key_domain = "domain";
 constexpr const char *key_box_region = "box_region";
 // Project standard: inside an option, the settings that only change the 3D view are grouped
@@ -298,6 +300,30 @@ ordered_json write_material(const MaterialDefinition &material)
         j[key_viscosity] = material.get_viscosity();
     }
     return j;
+}
+
+// A geometry: { "name": ..., "file": "<path of an STL file>" }.
+GeometryDefinition read_geometry(const json &j)
+{
+    if (!j.is_object())
+    {
+        throw std::runtime_error("a geometry is written between braces { ... }");
+    }
+    GeometryDefinition geometry;
+    for (const char *key : {key_name, key_file})
+    {
+        if (!j.contains(key))
+        {
+            throw std::runtime_error("\"" + std::string(key) + "\" is missing");
+        }
+        if (!j.at(key).is_string())
+        {
+            throw std::runtime_error("\"" + std::string(key) + "\" must be text");
+        }
+    }
+    geometry.set_name(j.at(key_name).get<std::string>());
+    geometry.set_file(j.at(key_file).get<std::string>());
+    return geometry;
 }
 
 // A particle group: { "name": ..., "size": ..., "kernel_factor": ..., "material": ... }. That the
@@ -736,6 +762,53 @@ ParticlesPlaygroundConfiguration::read_file(const std::filesystem::path &json_pa
         {
             report.keys.push_back(
                 {0, key_box_regions, KeyStatus::not_in_file, "optional: no box regions"});
+        }
+
+        if (options.contains(key_geometries))
+        {
+            const json &geometries_json = options.at(key_geometries);
+            if (!geometries_json.is_array())
+            {
+                fail(0, key_geometries, "\"geometries\" must be a list: [ { ... }, { ... } ]");
+            }
+            report.keys.push_back({
+                0,
+                key_geometries,
+                KeyStatus::found,
+                std::to_string(geometries_json.size()) +
+                    (geometries_json.size() == 1 ? " geometry" : " geometries"),
+            });
+            for (std::size_t i = 0; i < geometries_json.size(); ++i)
+            {
+                const json &geometry_json = geometries_json.at(i);
+                std::string label = "[" + std::to_string(i) + "]";
+                if (geometry_json.is_object() && geometry_json.contains(key_name) &&
+                    geometry_json.at(key_name).is_string())
+                {
+                    label += " " + geometry_json.at(key_name).get<std::string>();
+                }
+                try
+                {
+                    configuration.add_geometry(read_geometry(geometry_json));
+                }
+                catch (const std::exception &e)
+                {
+                    fail(1, label,
+                         "geometries[" + std::to_string(i) + "]: " + std::string(e.what()));
+                }
+                report.keys.push_back({1, label, KeyStatus::found, ""});
+                report.keys.push_back({
+                    2,
+                    key_file,
+                    KeyStatus::found,
+                    "\"" + configuration.get_geometries().back().get_file() + "\"",
+                });
+            }
+        }
+        else
+        {
+            report.keys.push_back(
+                {0, key_geometries, KeyStatus::not_in_file, "optional: no geometries"});
         }
 
         if (options.contains(key_materials))
@@ -1296,6 +1369,18 @@ void ParticlesPlaygroundConfiguration::write_file(const std::filesystem::path &j
         }
         options.emplace_back(key_box_regions, std::move(boxes));
     }
+    if (!geometries.empty())
+    {
+        ordered_json list = ordered_json::array();
+        for (const GeometryDefinition &geometry : geometries)
+        {
+            ordered_json item;
+            item[key_name] = geometry.get_name();
+            item[key_file] = geometry.get_file();
+            list.push_back(std::move(item));
+        }
+        options.emplace_back(key_geometries, std::move(list));
+    }
     if (!fluid_materials.empty() || !solid_materials.empty())
     {
         ordered_json materials;
@@ -1709,6 +1794,65 @@ void ParticlesPlaygroundConfiguration::remove_material(MaterialType type, std::s
 }
 
 std::optional<std::size_t>
+ParticlesPlaygroundConfiguration::find_geometry(const std::string &name) const
+{
+    const auto found = std::find_if(geometries.begin(), geometries.end(),
+                                    [&name](const GeometryDefinition &geometry)
+                                    { return geometry.get_name() == name; });
+    if (found == geometries.end())
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(std::distance(geometries.begin(), found));
+}
+
+void ParticlesPlaygroundConfiguration::check_new_geometry(
+    const GeometryDefinition &geometry, std::optional<std::size_t> replaced_index) const
+{
+    if (geometry.get_name().empty())
+    {
+        throw std::runtime_error("\"name\" must not be empty");
+    }
+    const auto existing = find_geometry(geometry.get_name());
+    if (existing.has_value() && existing != replaced_index)
+    {
+        throw std::runtime_error("the name \"" + geometry.get_name() +
+                                 "\" is already used by geometries[" + std::to_string(*existing) +
+                                 "]");
+    }
+    if (geometry.get_file().empty())
+    {
+        throw std::runtime_error("\"file\" must not be empty (the path of an STL file)");
+    }
+}
+
+void ParticlesPlaygroundConfiguration::add_geometry(GeometryDefinition geometry)
+{
+    check_new_geometry(geometry, std::nullopt);
+    geometries.push_back(std::move(geometry));
+}
+
+void ParticlesPlaygroundConfiguration::replace_geometry(std::size_t index,
+                                                        GeometryDefinition geometry)
+{
+    if (index >= geometries.size())
+    {
+        throw std::out_of_range("geometries has no geometry number " + std::to_string(index));
+    }
+    check_new_geometry(geometry, index);
+    geometries.at(index) = std::move(geometry);
+}
+
+void ParticlesPlaygroundConfiguration::remove_geometry(std::size_t index)
+{
+    if (index >= geometries.size())
+    {
+        throw std::out_of_range("geometries has no geometry number " + std::to_string(index));
+    }
+    geometries.erase(geometries.begin() + static_cast<std::ptrdiff_t>(index));
+}
+
+std::optional<std::size_t>
 ParticlesPlaygroundConfiguration::find_particle_group(const std::string &name) const
 {
     const auto found = std::find_if(particle_groups.begin(), particle_groups.end(),
@@ -1884,8 +2028,8 @@ Real3 ParticlesPlaygroundConfiguration::get_seed_point(std::size_t index) const
 std::vector<std::string> ParticlesPlaygroundConfiguration::top_level_keys()
 {
     return {
-        key_project_name, key_global_settings, key_box_regions, key_materials, key_particle_groups,
-        key_sources,      key_domain,          key_solver,      key_particles,
+        key_project_name,    key_global_settings, key_box_regions, key_geometries, key_materials,
+        key_particle_groups, key_sources,         key_domain,      key_solver,     key_particles,
     };
 }
 
@@ -1901,6 +2045,8 @@ std::vector<std::string> ParticlesPlaygroundConfiguration::option_keys()
         key_upper_limit,
         key_domain,
         key_box_region,
+        key_geometries,
+        key_file,
         key_visualization_settings,
         key_ruler_divisions,
         key_sources,

@@ -11,6 +11,8 @@ add_library(ppg_solver STATIC
   quantities_manager.h
   sph_density.cpp
   sph_density.h
+  stl_file.cpp
+  stl_file.h
   timestep.cpp
   timestep.h
   volumetric_source_filling.cpp

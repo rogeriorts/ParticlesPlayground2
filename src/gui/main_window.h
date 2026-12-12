@@ -9,6 +9,7 @@
 #include <gui/session_log.h>
 #include <memory>
 #include <optional>
+#include <string>
 #include <postprocessor/particles_playground_post_processor.h>
 
 class QAction;
@@ -35,10 +36,10 @@ class QTreeWidgetItem;
 class QVTKOpenGLNativeWidget;
 
 // The items of the project tree. Each top-level key of the configuration file is one top-level
-// item (Project for project_name, Regions for box_regions, Domain for domain, Sources for
-// sources, Global Settings for global_settings, Solver for solver, Particles for particles); a list
-// in the file shows its entries as children (one Box item per box region, one Source item per
-// volumetric source).
+// item (Project for project_name, Regions for box_regions, Geometries for geometries, Domain for
+// domain, Sources for sources, Global Settings for global_settings, Solver for solver, Particles
+// for particles); a list in the file shows its entries as children (one Box item per box region,
+// one Source item per volumetric source).
 enum class TreeNode : std::uint8_t
 {
     none,
@@ -56,11 +57,14 @@ enum class TreeNode : std::uint8_t
     global_settings,
     solver,
     particles,
+    geometries,
+    geometry,
 };
 
 // What is selected in the project tree. index is the box (TreeNode::box), the volumetric
 // source (TreeNode::source) or the material in the list of its kind (TreeNode::fluid_material,
-// TreeNode::solid_material) or the particle group (TreeNode::particle_group); it is not used
+// TreeNode::solid_material), the particle group (TreeNode::particle_group) or the geometry
+// (TreeNode::geometry); it is not used
 // for the other items.
 struct TreeSelection
 {
@@ -120,6 +124,7 @@ class MainWindow : public QMainWindow
     QWidget *build_source_page();
     QWidget *build_material_page();
     QWidget *build_group_page();
+    QWidget *build_geometry_page();
     QWidget *build_session_log_panel();
     // The 3D view with the playback bar on top of it: buttons, slider, list of outputs, Record
     QWidget *build_view_panel();
@@ -168,6 +173,9 @@ class MainWindow : public QMainWindow
     void refresh_material_page(MaterialType type, const std::vector<std::size_t> &materials,
                                std::size_t lead);
     void refresh_group_page(const std::vector<std::size_t> &groups, std::size_t lead);
+    void refresh_geometry_page(const std::vector<std::size_t> &geometries, std::size_t lead);
+    // Writes in the Session Log what was read from each STL file (or why not), when it changed
+    void report_geometries();
     // Shows the selection in the 3D view: the selected box regions, and the box region and the
     // seed point of each selected volumetric source.
     void show_selection_in_3d(const std::vector<TreeSelection> &selection);
@@ -227,6 +235,12 @@ class MainWindow : public QMainWindow
     void on_add_source();
     void on_add_material(MaterialType type);
     void on_add_particle_group();
+    // Asks for one or more STL files and adds a geometry of each
+    void on_add_geometry();
+    void on_geometry_name_edited();
+    // The STL file typed in its field, or chosen with Browse
+    void on_geometry_file_edited();
+    void on_geometry_browse();
     void on_group_name_edited();
     void on_group_property_edited(ParticleGroupProperty property, QLineEdit *field);
     void on_group_material_chosen(int combo_index);
@@ -275,6 +289,7 @@ class MainWindow : public QMainWindow
     QTreeWidget *tree{nullptr};
     QTreeWidgetItem *project_item{nullptr};
     QTreeWidgetItem *regions_item{nullptr};
+    QTreeWidgetItem *geometries_item{nullptr};
     QTreeWidgetItem *domain_item{nullptr};
     QTreeWidgetItem *sources_item{nullptr};
     QTreeWidgetItem *materials_item{nullptr};
@@ -291,6 +306,7 @@ class MainWindow : public QMainWindow
     QAction *add_fluid_material_action{nullptr};
     QAction *add_solid_material_action{nullptr};
     QAction *add_group_action{nullptr};
+    QAction *add_geometry_action{nullptr};
 
     // Settings Editor: one page per kind of tree item
     QLabel *settings_title{nullptr};
@@ -303,6 +319,7 @@ class MainWindow : public QMainWindow
     QWidget *source_page{nullptr};
     QWidget *material_page{nullptr};
     QWidget *group_page{nullptr};
+    QWidget *geometry_page{nullptr};
     QWidget *global_settings_page{nullptr};
     QWidget *solver_page{nullptr};
     QWidget *particles_page{nullptr};
@@ -354,6 +371,12 @@ class MainWindow : public QMainWindow
     QLineEdit *density_edit{nullptr};
     QFormLayout *material_form{nullptr};
     QLineEdit *viscosity_edit{nullptr}; // a fluid only: its row is hidden for a solid
+
+    QLineEdit *geometry_name_edit{nullptr};
+    QLineEdit *geometry_file_edit{nullptr};
+    QPushButton *geometry_browse_button{nullptr};
+    QLabel *geometry_information{nullptr};        // its triangles, or why the file cannot be read
+    std::vector<std::string> reported_geometries; // the last lines of report_geometries()
 
     QLineEdit *group_name_edit{nullptr};
     QLineEdit *group_size_edit{nullptr};

@@ -15,6 +15,8 @@ cd C:\repos\ParticlesPlayground2
 | `02_three_boxes.json` | three boxes of different sizes, far from each other |
 | `03_dam_break_3d.json` | a tank, a water column and an obstacle, like a dam break setup (`y` is up). The tank is the `domain` |
 | `04_both_ways_to_define_a_box.json` | boxes given by center and dimensions, and by lower and upper limits, including overlapping boxes |
+| `05_open_box.json` | a geometry read from an STL file (`open_box.stl`, the open box of the original ParticlesPlayground) inside the domain |
+| `06_water_in_open_box.json` | about 230 000 water particles inside the open box, colored by density (the box does not stop them yet) |
 
 Save a picture instead of opening a window:
 
@@ -27,6 +29,7 @@ To edit an example in the window, open a copy so the example stays as it is:
 ```powershell
 New-Item -ItemType Directory -Force tmp | Out-Null
 Copy-Item examples\03_dam_break_3d.json tmp\
+# (for 05_open_box.json, copy open_box.stl with it)
 .\build\release\src\gui\ppg_gui.exe tmp\03_dam_break_3d.json
 ```
 

@@ -57,9 +57,9 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(report.file == data("complete.json").string());
     CHECK(report.added_defaults.empty());
 
-    // project_name, global_settings with its 3 keys, box_regions with 3 boxes, materials (one
-    // fluid, one solid), a particle group, sources with 2 sources, domain with its keys, solver
-    // with its 2 keys, particles with its visualization settings
+    // project_name, global_settings with its 3 keys, box_regions with 3 boxes, a geometry,
+    // materials (one fluid, one solid), a particle group, sources with 2 sources, domain with its
+    // keys, solver with its 2 keys, particles with its visualization settings
     std::vector<std::string> keys;
     std::vector<int> depths;
     for (const ReportLine &line : report.keys)
@@ -77,6 +77,9 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "[0] tank",
                                            "[1] water column",
                                            "[2] obstacle",
+                                           "geometries",
+                                           "[0] open box",
+                                           "file",
                                            "materials",
                                            "fluid_materials",
                                            "[0] water",
@@ -113,9 +116,9 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
                                            "opacity",
                                            "color_by",
                                            "color_component"});
-    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 2, 3, 3, 1,
-                                     2, 3, 0, 1, 2, 2, 2, 0, 1, 2, 3, 3, 3, 2, 3,
-                                     3, 3, 0, 1, 1, 2, 0, 1, 1, 1, 0, 1, 2, 2, 2});
+    CHECK(depths == std::vector<int>{0, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 2, 0, 1, 2, 3,
+                                     3, 1, 2, 3, 0, 1, 2, 2, 2, 0, 1, 2, 3, 3, 3, 2,
+                                     3, 3, 3, 0, 1, 1, 2, 0, 1, 1, 1, 0, 1, 2, 2, 2});
 
     // the top-level keys come in the fixed order, the order of the project tree
     std::vector<std::string> top_level;
@@ -138,20 +141,22 @@ TEST_CASE("the report of a complete file lists every key of every item, in tree 
     CHECK(find_key(report, "[2] obstacle")->detail ==
           "center (1, 0.1, 0.2), dimensions (0.1, 0.2, 0.1)");
     CHECK(find_key(report, "ruler_divisions")->detail == "10");
+    CHECK(find_key(report, "geometries")->detail == "1 geometry");
+    CHECK(find_key(report, "file")->detail == "\"open_box.stl\"");
     CHECK(find_key(report, "volumetric_sources")->detail == "2 volumetric sources");
-    CHECK(report.keys.at(12).detail == "1000 kg/m3");
-    CHECK(report.keys.at(13).detail == "0.001 Pa s");
-    CHECK(report.keys.at(16).detail == "7850 kg/m3");
-    CHECK(report.keys.at(19).detail == "0.01 m");
-    CHECK(report.keys.at(20).detail == "1.3 (smoothing length 0.013 m)");
-    CHECK(report.keys.at(21).detail == "\"water\" (fluid)");
-    CHECK(report.keys.at(25).detail == "\"water particles\"");
-    CHECK(report.keys.at(26).detail == "\"water column\"");
-    CHECK(report.keys.at(27).detail == "center of the box region (0.2, 0.3, 0.2)");
-    CHECK(report.keys.at(29).detail == "\"water particles\"");
-    CHECK(report.keys.at(30).detail == "\"tank\"");
-    CHECK(report.keys.at(31).detail == "custom point (1.2, 0.4, 0.2)");
-    CHECK(report.keys.at(33).detail == "\"tank\""); // the box region of the domain
+    CHECK(report.keys.at(15).detail == "1000 kg/m3");
+    CHECK(report.keys.at(16).detail == "0.001 Pa s");
+    CHECK(report.keys.at(19).detail == "7850 kg/m3");
+    CHECK(report.keys.at(22).detail == "0.01 m");
+    CHECK(report.keys.at(23).detail == "1.3 (smoothing length 0.013 m)");
+    CHECK(report.keys.at(24).detail == "\"water\" (fluid)");
+    CHECK(report.keys.at(28).detail == "\"water particles\"");
+    CHECK(report.keys.at(29).detail == "\"water column\"");
+    CHECK(report.keys.at(30).detail == "center of the box region (0.2, 0.3, 0.2)");
+    CHECK(report.keys.at(32).detail == "\"water particles\"");
+    CHECK(report.keys.at(33).detail == "\"tank\"");
+    CHECK(report.keys.at(34).detail == "custom point (1.2, 0.4, 0.2)");
+    CHECK(report.keys.at(36).detail == "\"tank\""); // the box region of the domain
     CHECK(find_key(report, "simulation_time")->detail == "2.5 s");
     CHECK(find_key(report, "output_interval")->detail == "0.05 s");
     CHECK(find_key(report, "run_mode")->detail == "\"gpu\"");
@@ -180,28 +185,30 @@ TEST_CASE("optional keys that are not in the file are reported as absent")
 {
     const ConfigurationReadReport report = report_of("only_project_name.json");
     REQUIRE(succeeded(report));
-    REQUIRE(report.keys.size() == 9);
+    REQUIRE(report.keys.size() == 10);
     CHECK(report.keys.at(1).key == "global_settings");
     CHECK(report.keys.at(1).status == KeyStatus::not_in_file);
     CHECK(report.keys.at(1).detail == "default values: gravity (0, -9.81, 0) m/s2, "
                                       "maximum_expected_velocity 1 m/s, kernel_type \"wendland\"");
     CHECK(report.keys.at(2).key == "box_regions");
     CHECK(report.keys.at(2).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(3).key == "materials");
+    CHECK(report.keys.at(3).key == "geometries");
     CHECK(report.keys.at(3).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(4).key == "particle_groups");
+    CHECK(report.keys.at(4).key == "materials");
     CHECK(report.keys.at(4).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(5).key == "sources");
+    CHECK(report.keys.at(5).key == "particle_groups");
     CHECK(report.keys.at(5).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(6).key == "domain");
+    CHECK(report.keys.at(6).key == "sources");
     CHECK(report.keys.at(6).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(7).key == "solver");
+    CHECK(report.keys.at(7).key == "domain");
     CHECK(report.keys.at(7).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(7).detail ==
-          "default values: simulation_time 1 s, output_interval 0.01 s, run_mode \"gpu\"");
-    CHECK(report.keys.at(8).key == "particles");
+    CHECK(report.keys.at(8).key == "solver");
     CHECK(report.keys.at(8).status == KeyStatus::not_in_file);
-    CHECK(report.keys.at(8).detail == "default values: visualization_settings > opacity 1, "
+    CHECK(report.keys.at(8).detail ==
+          "default values: simulation_time 1 s, output_interval 0.01 s, run_mode \"gpu\"");
+    CHECK(report.keys.at(9).key == "particles");
+    CHECK(report.keys.at(9).status == KeyStatus::not_in_file);
+    CHECK(report.keys.at(9).detail == "default values: visualization_settings > opacity 1, "
                                       "color_by \"none\", color_component \"magnitude\"");
 }
 

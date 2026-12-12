@@ -812,6 +812,21 @@ inside it) can be left out:
 > **Changed:** older files wrote the domain as just a name, `"domain": "tank"`.
 > That form is not read anymore; write `"domain": { "box_region": "tank" }`.
 
+> **TODO (docs):** new top-level key `geometries` (after `box_regions`), shown
+> in the window as **Geometries** in the project tree: a list of
+> `{ "name": "open box", "file": "open_box.stl" }`. `name` is required, not
+> empty and unique among the geometries; `file` is required, the path of an STL
+> file (binary or ASCII, coordinates in metres), relative to the folder of the
+> configuration file or absolute. Add the section, the project tree list, the
+> common mistakes and a screenshot: right-click **Geometries** > **Add STL
+> file...** (also in the Edit menu), Name and STL file (with **Browse...**) on
+> the page, the triangle count, Delete. Geometries are only drawn (translucent
+> gray with triangle edges, red edges when selected): the simulation does not
+> use them yet, so particles go through them. A file that cannot be read is
+> reported in red on the page and in the Session Log; the rest still loads.
+> Save As to another folder rewrites the relative paths. Example:
+> `examples/05_open_box.json`.
+
 ### `solver`
 
 | | |

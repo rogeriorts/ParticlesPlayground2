@@ -2,6 +2,7 @@
 
 #include <postprocessor/box_geometry.h>
 #include <postprocessor/ruler_geometry.h>
+#include <solver/stl_file.h>
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <vtkActor.h>
 #include <vtkBillboardTextActor3D.h>
 #include <vtkCamera.h>
+#include <vtkCellArray.h>
 #include <vtkCommand.h>
 #include <vtkDoubleArray.h>
 #include <vtkCoordinate.h>
@@ -142,7 +144,9 @@ ParticlesPlaygroundPostProcessor::~ParticlesPlaygroundPostProcessor()
 void ParticlesPlaygroundPostProcessor::read_configuration_file(
     const std::filesystem::path &json_path)
 {
-    set_configuration(ParticlesPlaygroundConfiguration::read_file(json_path), CameraUpdate::reset);
+    const auto configuration = ParticlesPlaygroundConfiguration::read_file(json_path); // throws
+    geometry_folder = json_path.parent_path();
+    set_configuration(configuration, CameraUpdate::reset);
 }
 
 void ParticlesPlaygroundPostProcessor::set_configuration(
@@ -152,6 +156,7 @@ void ParticlesPlaygroundPostProcessor::set_configuration(
     ruler_divisions = configuration.get_domain_ruler_divisions();
     particles_opacity = configuration.get_particles_opacity();
     particles_coloring = configuration.get_particles_coloring();
+    load_geometries(configuration.get_geometries());
     build_scene(camera);
 }
 
@@ -186,6 +191,7 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
     renderer->RemoveAllViewProps();
     highlight_actor = nullptr;
     marker_actors.clear();
+    geometry_actors.clear();
     ruler_texts.clear();
     if (particles_actor != nullptr)
     {
@@ -200,8 +206,13 @@ void ParticlesPlaygroundPostProcessor::build_scene(CameraUpdate camera)
                                            [&boxes](std::size_t index)
                                            { return index >= boxes.size(); }),
                             highlighted_boxes.end());
+    build_geometries();
     if (boxes.empty())
     {
+        if (!geometry_actors.empty() && camera == CameraUpdate::reset)
+        {
+            reset_camera();
+        }
         return;
     }
 
@@ -697,6 +708,100 @@ void ParticlesPlaygroundPostProcessor::build_highlight()
     // The highlight lies exactly on the black edges: draw it in front of them.
     highlight_actor->GetMapper()->SetRelativeCoincidentTopologyLineOffsetParameters(0.0, -8.0);
     renderer->AddActor(highlight_actor);
+}
+
+void ParticlesPlaygroundPostProcessor::load_geometries(
+    const std::vector<GeometryDefinition> &definitions)
+{
+    std::vector<GeometryView> loaded;
+    loaded.reserve(definitions.size());
+    for (const GeometryDefinition &definition : definitions)
+    {
+        GeometryView view;
+        view.name = definition.get_name();
+        view.path = geometry_file_path(definition, geometry_folder);
+        std::error_code no_time; // a missing file has no time: read_stl_file says why
+        view.read_at = std::filesystem::last_write_time(view.path, no_time);
+        const auto known =
+            std::find_if(geometries.begin(), geometries.end(), [&view](const GeometryView &other)
+                         { return other.path == view.path && other.read_at == view.read_at; });
+        if (!no_time && known != geometries.end() && known->error.empty())
+        {
+            view.triangles = known->triangles;
+        }
+        else
+        {
+            try
+            {
+                view.triangles = read_stl_file(view.path);
+            }
+            catch (const std::runtime_error &error)
+            {
+                view.error = error.what();
+            }
+        }
+        loaded.push_back(std::move(view));
+    }
+    geometries = std::move(loaded);
+}
+
+void ParticlesPlaygroundPostProcessor::set_highlighted_geometries(
+    std::vector<std::size_t> geometry_indices)
+{
+    highlighted_geometries = std::move(geometry_indices);
+    build_geometries();
+}
+
+void ParticlesPlaygroundPostProcessor::build_geometries()
+{
+    for (const auto &actor : geometry_actors)
+    {
+        renderer->RemoveActor(actor);
+    }
+    geometry_actors.clear();
+    for (std::size_t geometry_id = 0; geometry_id < geometries.size(); ++geometry_id)
+    {
+        const std::vector<Triangle> &triangles = geometries[geometry_id].triangles;
+        if (triangles.empty())
+        {
+            continue;
+        }
+        auto const points = vtkSmartPointer<vtkPoints>::New();
+        points->SetDataTypeToDouble();
+        auto const cells = vtkSmartPointer<vtkCellArray>::New();
+        for (const Triangle &triangle : triangles)
+        {
+            std::array<vtkIdType, 3> ids{};
+            std::size_t corner = 0;
+            for (const Real3 &vertex : {triangle.a, triangle.b, triangle.c})
+            {
+                ids.at(corner++) = points->InsertNextPoint(vertex.x, vertex.y, vertex.z);
+            }
+            cells->InsertNextCell(3, ids.data());
+        }
+        auto const surface = vtkSmartPointer<vtkPolyData>::New();
+        surface->SetPoints(points);
+        surface->SetPolys(cells);
+        auto const mapper = vtkSmartPointer<vtkPolyDataMapper>::New();
+        mapper->SetInputData(surface);
+        mapper->StaticOn();
+
+        const bool highlighted =
+            std::find(highlighted_geometries.begin(), highlighted_geometries.end(), geometry_id) !=
+            highlighted_geometries.end();
+        auto actor = vtkSmartPointer<vtkActor>::New();
+        actor->SetMapper(mapper);
+        vtkProperty *property = actor->GetProperty();
+        property->SetColor(geometry_color.at(0), geometry_color.at(1), geometry_color.at(2));
+        property->SetOpacity(geometry_opacity);
+        property->SetEdgeVisibility(1);
+        const std::array<double, 3> edges =
+            highlighted ? highlight_color : std::array<double, 3>{0.0, 0.0, 0.0};
+        property->SetEdgeColor(edges.at(0), edges.at(1), edges.at(2));
+        property->SetLineWidth(highlighted ? geometry_highlight_width : geometry_edge_width);
+        renderer->AddActor(actor);
+        geometry_actors.push_back(std::move(actor));
+    }
 }
 
 void ParticlesPlaygroundPostProcessor::reset_camera()

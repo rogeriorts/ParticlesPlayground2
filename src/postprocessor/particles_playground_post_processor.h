@@ -3,9 +3,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <data/geometry_definition.h>
+#include <data/triangle.h>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <postprocessor/mp4_writer.h>
 #include <postprocessor/ruler_geometry.h>
 #include <solver/particles_playground_solver.h>
@@ -36,10 +39,22 @@ enum class BoxVisibility : std::uint8_t
     domain_and_highlighted, // the domain box and the highlighted box (the user interface)
 };
 
+// A geometry of the configuration as the view has it: its STL file and what was read from it.
+struct GeometryView
+{
+    std::string name;
+    std::filesystem::path path;
+    std::vector<Triangle> triangles;         // none when the file could not be read
+    std::string error;                       // why it could not be read, empty otherwise
+    std::filesystem::file_time_type read_at; // the file time when it was read
+};
+
 // Shows the content of a configuration file in a 3D window (VTK).
 // It draws the box regions (transparent faces and black 3 pixel edges) and, on the domain box, a
 // ruler with the x, y and z coordinates along its edges from the lower corner. The camera starts
 // with every box in view. One box can be highlighted (the box selected in the user interface).
+// The geometries (STL files) are drawn as translucent gray surfaces with the edges of their
+// triangles.
 // Particles (the quantities of an output, e.g. read back from output0.h5) are drawn as spheres
 // of their size.
 class ParticlesPlaygroundPostProcessor
@@ -58,6 +73,12 @@ class ParticlesPlaygroundPostProcessor
     // important one is hidden for that frame.
     static constexpr double ruler_label_padding = 4.0;
     static constexpr std::array<double, 3> particle_color{0.2, 0.45, 0.85};
+    // The geometries: their surfaces and the width of the triangle edges (black, or
+    // highlight_color when highlighted)
+    static constexpr std::array<double, 3> geometry_color{0.6, 0.63, 0.68};
+    static constexpr double geometry_opacity = 0.5;
+    static constexpr float geometry_edge_width = 2.0F;
+    static constexpr float geometry_highlight_width = 4.0F;
     // Diameter of the particles of an output without PARTICLE_SIZES, in m
     static constexpr double default_particle_diameter = 0.01;
     // The colors of a quantity: from blue (smallest value) to red (largest), as hues of HSV
@@ -113,6 +134,28 @@ class ParticlesPlaygroundPostProcessor
     void set_highlighted_box(std::optional<std::size_t> box_index);
     // The first highlighted box, if any.
     [[nodiscard]] std::optional<std::size_t> get_highlighted_box() const;
+
+    // The folder the relative STL paths of the geometries are taken from: the folder of the
+    // configuration file. Set it before set_configuration (read_configuration_file does).
+    void set_geometry_folder(std::filesystem::path folder)
+    {
+        geometry_folder = std::move(folder);
+    }
+    // The geometries of the configuration, in order, with what was read from their files. A file
+    // that cannot be read does not stop the others: its entry has the error and is not drawn.
+    // Files are read again only when they change.
+    [[nodiscard]] const std::vector<GeometryView> &get_geometries() const
+    {
+        return geometries;
+    }
+    // Draws the edges of these geometries in the highlight color (the ones selected in the user
+    // interface); indices that are not geometries are ignored.
+    void set_highlighted_geometries(std::vector<std::size_t> geometry_indices);
+    // The actor of each geometry that is drawn (none for one without triangles), for the tests
+    [[nodiscard]] const std::vector<vtkSmartPointer<vtkActor>> &get_geometry_actors() const
+    {
+        return geometry_actors;
+    }
 
     // Shows points as small spheres in the highlight color (the seed points of the selected
     // volumetric sources). Their radius is marker_size_fraction of the largest dimension of all
@@ -241,6 +284,9 @@ class ParticlesPlaygroundPostProcessor
 
     void build_scene(CameraUpdate camera);
     void build_highlight();
+    // Reads the STL files of `definitions` into `geometries`, keeping those already read
+    void load_geometries(const std::vector<GeometryDefinition> &definitions);
+    void build_geometries();
     void build_marker();
     void build_ruler();
     void add_ruler_text(const RulerLabel &label, int font_size, bool bold);
@@ -263,6 +309,10 @@ class ParticlesPlaygroundPostProcessor
     double particles_opacity{ParticlesPlaygroundConfiguration::default_particles_opacity};
     ParticleColoring particles_coloring;
     int ruler_divisions{ParticlesPlaygroundConfiguration::default_ruler_divisions};
+    std::filesystem::path geometry_folder;
+    std::vector<GeometryView> geometries;
+    std::vector<vtkSmartPointer<vtkActor>> geometry_actors;
+    std::vector<std::size_t> highlighted_geometries;
     vtkSmartPointer<vtkRenderer> renderer;
     vtkSmartPointer<vtkRenderWindow> render_window;
     vtkSmartPointer<vtkActor> highlight_actor;

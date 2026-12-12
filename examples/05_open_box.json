@@ -1,0 +1,22 @@
+{
+    "project_name": "open_box",
+    "box_regions": [
+        {
+            "name": "tank",
+            "lower_limit": { "x": -0.21, "y": -0.2, "z": -0.2 },
+            "upper_limit": { "x":  1.19, "y":  1.4, "z":  1.2 }
+        }
+    ],
+    "geometries": [
+        {
+            "name": "open box",
+            "file": "open_box.stl"
+        }
+    ],
+    "domain": {
+        "box_region": "tank",
+        "visualization_settings": {
+            "ruler_divisions": 10
+        }
+    }
+}

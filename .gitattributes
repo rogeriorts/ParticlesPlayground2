@@ -1,0 +1,2 @@
+# STL files can be binary: never convert their line endings
+*.stl binary
