@@ -347,8 +347,8 @@ The settings of the whole simulation, not of one item.
 | Setting | Kind | Meaning |
 |---|---|---|
 | `gravity` | simulation | optional, default `{ "x": 0.0, "y": -9.81, "z": 0.0 }`. The acceleration of gravity, the same for every particle, in m/s². Any finite numbers: for example `{ "x": 0.0, "y": 0.0, "z": -1.62 }` for the Moon with z pointing up, or all zeros for no gravity |
-| `maximum_expected_velocity` | simulation | optional, default `1.0`. The highest velocity, in m/s, the particles are expected to reach. Greater than 0 |
-| `kernel_type` | simulation | optional, default `"wendland"`. The SPH kernel, the function that says how much each neighbor of a particle counts, by its distance: `"wendland"` or `"quintic"` (lower case) |
+| `maximum_expected_velocity` | simulation | optional, default `1.0`. The highest velocity, in m/s, the particles are expected to reach. Greater than 0. **Not used by the simulation yet**: the timestep uses the largest speed the particles have at that moment |
+| `kernel_type` | simulation | optional, default `"wendland"`. The SPH kernel, the function that says how much each neighbor of a particle counts, by its distance: `"wendland"` or `"quintic"` (lower case). It also sets how far the neighbors of a particle are searched (see "Neighbors and density") |
 
 Global Settings has no visualization settings.
 
@@ -745,14 +745,11 @@ the domain. The box stays in `box_regions` too.
 
 **Particles that leave the domain are removed.** During the simulation, after
 each step moves the particles, every particle outside the domain box is
-removed: its `PARTICLE_IS_ACTIVE` becomes `0` in the outputs, it stops moving
-and it is no longer drawn in the 3D view. A particle exactly on a face of the
-box is inside. Without a domain, no particle is removed.
-
-> **TODO (docs):** removed particles are drawn again in the 3D view, where they
-> left the domain (they still stop moving). Fix "it is no longer drawn" here and
-> "are not drawn" in the steps of "Running the simulation"; tell the user to
-> color by `PARTICLE_IS_ACTIVE` to tell them apart.
+removed: its `PARTICLE_IS_ACTIVE` becomes `0` in the outputs and it stops
+moving. It stays in the outputs and in the 3D view, where it left the domain:
+color the particles by `PARTICLE_IS_ACTIVE` to tell them apart (see
+`particles`). A particle exactly on a face of the box is inside. Without a
+domain, no particle is removed.
 
 | Setting | Kind | Meaning |
 |---|---|---|
@@ -875,7 +872,9 @@ page. The window then:
    a particle is kept when its center is at least a tenth of the spacing
    inside every face. Particles of different sources are not compared, so two
    sources whose boxes overlap make overlapping particles;
-2. **writes them to disk as the output of time zero**, in the `outputs` folder
+2. **computes the number of neighbors and the density** of every particle (see
+   "Neighbors and density" below);
+3. **writes them to disk as the output of time zero**, in the `outputs` folder
    of the project folder: a folder named after the project, next to the
    configuration file. Two HDF5 files are written there:
    `output0.h5` (the particles) and `timeset.h5` (the time of each output: here
@@ -884,7 +883,7 @@ page. The window then:
    `C:\cases\dam_break_3d\outputs\output0.h5` and
    `C:\cases\dam_break_3d\outputs\timeset.h5`. Older files of the same name
    are replaced;
-3. **reads those files back** and shows the particles of output 0 in the 3D
+4. **reads those files back** and shows the particles of output 0 in the 3D
    view, as blue spheres of their size. What you see is what the files hold.
 
 It uses the configuration as it is in the window, saved or not, but the file
@@ -899,7 +898,7 @@ ParticlesPlayground, so HDF5 tools (for example HDFView) can open them:
 
 | File | Content |
 |---|---|
-| `outputs\output<n>.h5` | output number *n*: a group `PARTICLE_DATA` with one entry per particle, in the same order, in `PARTICLE_POSITIONS` (`x`, `y`, `z`, in m), `PARTICLE_SIZES` (m), `PARTICLE_GROUP_IDS` (the position of the particle group in `particle_groups`, from 0) `PARTICLE_VELOCITIES` (`x`, `y`, `z`, in m/s; 0 at the initialization) and `PARTICLE_IS_ACTIVE` (8 bit integers: `1` for a particle in the simulation, `0` for one removed because it left the domain; `1` for every particle at the initialization) |
+| `outputs\output<n>.h5` | output number *n*: a group `PARTICLE_DATA` with one entry per particle, in the same order, in `PARTICLE_POSITIONS` (`x`, `y`, `z`, in m), `PARTICLE_SIZES` (m), `PARTICLE_GROUP_IDS` (the position of the particle group in `particle_groups`, from 0) `PARTICLE_VELOCITIES` (`x`, `y`, `z`, in m/s; 0 at the initialization) and `PARTICLE_IS_ACTIVE` (8 bit integers: `1` for a particle in the simulation, `0` for one removed because it left the domain; `1` for every particle at the initialization), `NUMBER_OF_NEIGHBORS` (32 bit integers) and `PARTICLE_CALCULATED_DENSITIES` (kg/m³) |
 | `outputs\timeset.h5` | the dataset `timeset`: entry *n* is the simulated time, in s, of `output<n>.h5` |
 
 The initialization writes output 0 and a timeset of one entry, `0`. The
@@ -907,26 +906,23 @@ simulation then adds an output every `output_interval` seconds, each with its
 time in the timeset. If the folder has outputs of an earlier run with higher
 numbers, they are not deleted: the timeset lists the outputs of the last run.
 
-> **TODO (docs):** the outputs have a new dataset `NUMBER_OF_NEIGHBORS` in
-> `PARTICLE_DATA` (32 bit integers): for each particle, how many particles are
-> closer than the reach of the kernel (Wendland: 2 h, quintic: 3 h, with h the
-> mean smoothing length of the two; strictly closer). Removed particles have 0
-> and are nobody's neighbor. It is computed by a neighbor search just before
-> every output, also output 0 of the initialization. Add it to the table of the
-> output files, to the steps of "Running the simulation", and to the
-> `color_by` choices (it is a quantity saved on disk, so **Color by** lists it).
+**Neighbors and density.** Before each output, output 0 included, two
+quantities are computed for every particle:
 
-> **TODO (docs):** the outputs have a new dataset `PARTICLE_CALCULATED_DENSITIES`
-> in `PARTICLE_DATA` (real numbers, kg/m3): the SPH density of each particle,
-> its mass times the sum of the kernel over itself and its neighbors. The mass of
-> a particle is the `density` of the material of its particle group times
-> `size`^3. Inside a block of particles at rest it is close to the density of
-> the material (for water, `size` 0.01 and `kernel_factor` 1.3: about 1009.5
-> kg/m3 with Wendland, 999.9 with the quintic); near the free surface it is
-> lower (a corner of a block has about a quarter). Removed particles have 0. It
-> is computed after the neighbor search, just before every output, also output
-> 0. Add it to the table of the output files, to the steps of "Running the
-> simulation" and to the `color_by` choices (**Color by** lists it).
+- **`NUMBER_OF_NEIGHBORS`**: how many other particles are closer than the reach
+  of the kernel: 2 *h* with Wendland, 3 *h* with the quintic (*h*: the mean
+  smoothing length of the two particles, `kernel_factor` × `size`). A particle
+  exactly at that distance is not a neighbor.
+- **`PARTICLE_CALCULATED_DENSITIES`** (kg/m³): the SPH density, the mass of the
+  particle times the sum of the kernel over itself and its neighbors. The mass
+  is the `density` of the material of its particle group times `size`³.
+
+Inside a block of particles the density is close to the one of the material: for
+water with a `size` of 0.01 and a `kernel_factor` of 1.3 it is about 1009.5
+kg/m³ with Wendland and 999.9 kg/m³ with the quintic. At the surface of the
+block there are fewer neighbors, so it is lower (about a quarter at a corner).
+Removed particles have 0 neighbors and a density of 0, and they are not counted
+as neighbors of the others.
 
 **Running the simulation.** After **Initialize Simulation**, press **Start
 Simulation** on the Solver page. The window then:
@@ -944,10 +940,10 @@ Simulation** on the Solver page. The window then:
    - **updates the position** with that new velocity
      (position + velocity × timestep),
    - **removes the particles that left the domain** (see `domain`): they keep
-     the position and velocity they had then, are no longer moved, and are not
-     drawn,
-   - when the time is a multiple of `output_interval`, **writes an output**:
-     `output1.h5`, `output2.h5`, ... and the time in `timeset.h5`;
+     the position and velocity they had then and are no longer moved,
+   - when the time is a multiple of `output_interval`, computes the neighbors
+     and the densities and **writes an output**: `output1.h5`, `output2.h5`,
+     ... and the time in `timeset.h5`;
 4. **reads the last output back** and shows it in the 3D view.
 
 While it runs, the status bar shows the time reached and the last output
@@ -956,8 +952,8 @@ Session Log then say how many steps and outputs there were, the final time and
 how long it took. If `simulation_time` is not a multiple of `output_interval`,
 the simulation still ends at `simulation_time`, but the last output is the
 last multiple before it. For now the particles only fall: there are no forces
-between particles nor walls yet, so they fall out of the domain, and are
-removed there.
+between particles nor walls yet (the density is computed but does not move
+them), so they fall out of the domain, and are removed there.
 
 **The timestep** is the smallest of three limits of the original
 ParticlesPlayground, over every pair of particle groups with at least one
@@ -982,7 +978,7 @@ It changes nothing in the simulation.
 | Setting | Kind | Meaning |
 |---|---|---|
 | `visualization_settings` > `opacity` | visualization | optional, default `1.0`. A number from `0` (invisible) to `1` (opaque): lower it to see through the particles |
-| `visualization_settings` > `color_by` | visualization | optional, default `"none"`: every particle in the same blue. Or the name of a quantity saved on disk: `"PARTICLE_POSITIONS"` (m), `"PARTICLE_SIZES"` (m), `"PARTICLE_GROUP_IDS"` (the position of the particle group in `particle_groups`, from 0), `"PARTICLE_VELOCITIES"` (m/s) or `"PARTICLE_IS_ACTIVE"` (1 for every particle shown). Each particle is then colored by its value, from blue (smallest) to red (largest) |
+| `visualization_settings` > `color_by` | visualization | optional, default `"none"`: every particle in the same blue. Or the name of a quantity saved on disk: `"PARTICLE_POSITIONS"` (m), `"PARTICLE_SIZES"` (m), `"PARTICLE_GROUP_IDS"` (the position of the particle group in `particle_groups`, from 0), `"PARTICLE_VELOCITIES"` (m/s), `"PARTICLE_IS_ACTIVE"` (1 in the simulation, 0 removed), `"NUMBER_OF_NEIGHBORS"` or `"PARTICLE_CALCULATED_DENSITIES"` (kg/m³). Each particle is then colored by its value, from blue (smallest) to red (largest) |
 | `visualization_settings` > `color_component` | visualization | optional, default `"magnitude"`. For a quantity that is a vector (`PARTICLE_POSITIONS`, `PARTICLE_VELOCITIES`): `"magnitude"` (its length, √(x² + y² + z²)), `"x"`, `"y"` or `"z"`. Not used by the other quantities (they have one value), nor by `"none"`: the window then writes `"magnitude"` |
 
 Particles has no simulation settings.
@@ -996,15 +992,11 @@ Particles has no simulation settings.
   `PARTICLE_POSITIONS Magnitude`, `PARTICLE_POSITIONS (x)`,
   `PARTICLE_POSITIONS (y)`, `PARTICLE_POSITIONS (z)`. A quantity with one value
   has one choice, its name (`PARTICLE_SIZES`, `PARTICLE_GROUP_IDS`,
-  `PARTICLE_IS_ACTIVE`).
+  `PARTICLE_IS_ACTIVE`, `NUMBER_OF_NEIGHBORS`,
+  `PARTICLE_CALCULATED_DENSITIES`).
 
-Removed particles (`PARTICLE_IS_ACTIVE` `0`: they left the domain) are not
-drawn.
-
-> **TODO (docs):** removed particles are drawn again. Replace the sentence above:
-> they are shown, and coloring by `PARTICLE_IS_ACTIVE` paints them 0 (blue) and
-> the active ones 1 (red). Fix "(1 for every particle shown)" in the `color_by`
-> row too. Consider a screenshot colored by `PARTICLE_IS_ACTIVE`.
+Removed particles (they left the domain) are drawn too, where they left it:
+colored by `PARTICLE_IS_ACTIVE`, they are blue (`0`) and the others red (`1`).
 
 The particles in the 3D view change at once. When they are colored by a
 quantity, a **color bar** in the bottom left corner of the 3D view shows which
@@ -1097,7 +1089,7 @@ the window (File > Open) show them when they read the file.
 | `particles` is not written between braces | `particles: must be written as { "visualization_settings": { "opacity": 1.0 } }` | Follow the example of `particles` in section 4. |
 | `opacity` written directly in `particles` | `particles: "opacity" only changes the 3D view, so it goes inside "visualization_settings": ...` | Move it into `"visualization_settings"`. |
 | `opacity` is below 0, above 1 or not a number | `particles: "opacity" must be a number from 0 (invisible) to 1 (opaque)` | Write a number from 0 to 1, without quotes. |
-| `color_by` is not `"none"` nor a quantity saved on disk, e.g. `"positions"` | `particles: "color_by" must be "none" or a quantity saved on disk: "PARTICLE_POSITIONS", "PARTICLE_SIZES", "PARTICLE_GROUP_IDS", "PARTICLE_VELOCITIES", "PARTICLE_IS_ACTIVE"` | Write one of those names exactly, in upper case. |
+| `color_by` is not `"none"` nor a quantity saved on disk, e.g. `"positions"` | `particles: "color_by" must be "none" or a quantity saved on disk: "PARTICLE_POSITIONS", "PARTICLE_SIZES", "PARTICLE_GROUP_IDS", "PARTICLE_VELOCITIES", "PARTICLE_IS_ACTIVE", "NUMBER_OF_NEIGHBORS", "PARTICLE_CALCULATED_DENSITIES"` | Write one of those names exactly, in upper case. |
 | `color_component` is not one of the components, e.g. `"X"` | `particles: "color_component" must be "magnitude", "x", "y" or "z"` | Write one of those, in lower case. |
 | **Start Simulation** before **Initialize Simulation** | `Start Simulation: simulation: cannot read the initial data (press Initialize Simulation first): ...` | Press **Initialize Simulation**, then **Start Simulation**. |
 | **Start Simulation** without a particle group of a fluid material | `... timestep: there is no particle group of a fluid material, so nothing limits the timestep (add one in particle_groups)` | Give at least one particle group a fluid material. |

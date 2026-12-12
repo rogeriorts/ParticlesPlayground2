@@ -56,8 +56,9 @@ ParticlesPlayground2/
 ├── .clang-format         formatting rules
 ├── src/
 │   ├── gpu_check.cu      toolchain smoke test (runs a tiny kernel)
-│   ├── data/             basic types: Real / Real3, PlaygroundSmartBoxDefinition
+│   ├── data/             basic types (Real / Real3, PlaygroundSmartBoxDefinition) and quantities.h
 │   ├── configuration/    the configuration file in memory: read, edit, write (ppg_configuration)
+│   ├── kernels/          the steps that run on the CPU and the GPU (ppg_kernels)
 │   ├── solver/           the solver library (ppg_solver)
 │   ├── postprocessor/    VTK 3D view: library (ppg_postprocessor_lib) and ppg_postprocessor.exe
 │   └── gui/              Qt window ppg_gui.exe (ppg_gui_core: UI logic without Qt)
@@ -148,8 +149,9 @@ The central class is `ParticlesPlaygroundSolver`
 (`src/solver/particles_playground_solver.h`). It is the heart of the software:
 every feature will be reached through it.
 
-At this stage it has two jobs: **read the configuration file** and **initialize**
-the simulation (create the particles of the volumetric sources). It holds:
+It has three jobs: **read the configuration file**, **initialize** the
+simulation (create the particles of the volumetric sources) and **run** it. It
+holds:
 
 | Private attribute | Getter | From json |
 |---|---|---|
@@ -182,7 +184,7 @@ ParticlesPlayground's `MemoryManager`, `QuantitiesManager` and
 | Class | Knows | Does |
 |---|---|---|
 | `MemoryManager` (`memory_manager.h`) | numbered **records**, each in a numbered **scope**, nothing of their meaning | owns each record's CPU copy (`std::vector<std::byte>`) and GPU copy (`cudaMalloc`, freed by `GpuMemory`), moves them (`copy_to_gpu`, `copy_to_cpu`), and keeps the **data bag** (`get_data_addresses(run_mode)`): the address of every record, by record number, on the CPU or as a device array on the GPU |
-| `QuantitiesManager` (`quantities_manager.h`) | the **quantities** of `quantity_table` (`quantities.h`): name, scope, type, saved on disk | enables a quantity (`enable_quantity<T>`, zeros) or copies a helper array into it (`enable_quantity_and_copy_from_source<T>`), checks `T` and the size, hands typed arrays (`get_quantity<T>`) and the data bag (`get_data_bag`) |
+| `QuantitiesManager` (`quantities_manager.h`) | the **quantities** of `quantity_table` (`quantities.h`): name, scope, type, saved on disk | enables a quantity (`enable_quantity<T>`, zeros) or copies a helper array into it (`enable_quantity_and_copy_from_source<T>`), checks `T` and the size, hands typed arrays (`get_quantity<T>`) and the data bag (`get_data_bag`); `resize_scope`, `require_on`, `make_available_on` (below) |
 | `PlaygroundIOManager` (`io_manager.h`) | the files of a project folder | writes and reads `outputs/output<index>.h5` from/into a `QuantitiesManager`, and `outputs/timeset.h5` |
 
 `RunMode` (`cpu`, `gpu`) says on which side data is. A record's scope gives its
@@ -193,52 +195,68 @@ quantities are enabled.
 **Quantities.** `Quantity` and `QuantityScope` are enums; `quantity_table` has
 one row per quantity, in the order of the enum (a `static_assert` checks it),
 with the names of the original (they are also the group and dataset names of
-the files): `PARTICLE_POSITIONS` (`Real3`, m), `PARTICLE_SIZES` (`Real`, m),
-`PARTICLE_GROUP_IDS` (`int16`, as the original's `short`),
-`PARTICLE_VELOCITIES` (`Real3`, m/s) and `PARTICLE_IS_ACTIVE` (`bool`, the
-original's `PARTICLES_IS_ACTIVE_FLAG`: false once the particle left the
-domain), all in
-`PARTICLE_DATA` and saved on disk. `index_of(quantity)` is both its record
-number and its index in the data bag. To add a quantity: add it to `Quantity`,
-give it its row, and enable it where it is made; writing and reading the files
-need no change.
+the files). The scopes are `PARTICLE_DATA` (one entry per particle),
+`GRID_DATA` (per cell of the neighbor search grid), `PARTICLE_NEIGHBORS_DATA`
+(per pair of neighbors, with room for at least all of them) and
+`PARTICLE_GROUP_DATA` (per particle group, in the order of `particle_groups`).
 
-> **TODO (docs):** new scopes `GRID_DATA` (per cell), `PARTICLE_NEIGHBORS_DATA`
-> (per pair) and `PARTICLE_GROUP_DATA` (per group); new data types `int32`
-> (`NATIVE_INT32` in the files) and `neighbors_pair` (`NeighborsPair`,
-> `data/neighbors_pair.h`, compound `home_id`, `near_id`). New quantities:
-> `NUMBER_OF_NEIGHBORS` (saved) and, not saved, `PARTICLE_NEIGHBORS_COUNT`,
-> `INDEX_OF_FIRST_PARTICLE_NEIGHBOR`, `PARTICLE_CELL_INDEX`,
-> `GRID_TO_PARTICLE_MAPPER`, `GRID_CELL_PARTICLE_COUNTS`,
-> `GRID_CELL_FIRST_PARTICLE`, `PARTICLE_NEIGHBORS`,
-> `PARTICLE_GROUP_SMOOTHING_LENGTHS`. `MemoryManager::resize_scope` /
-> `QuantitiesManager::resize_scope` resize a scope with its records (data not
-> kept, zeros). Update the list and the "Not ported yet" note.
+| Quantity | Type | Scope | Saved | Meaning |
+|---|---|---|---|---|
+| `PARTICLE_POSITIONS` | `Real3` | particle | yes | m |
+| `PARTICLE_SIZES` | `Real` | particle | yes | m, the size of the group |
+| `PARTICLE_GROUP_IDS` | `int16` | particle | yes | as the original's `short` |
+| `PARTICLE_VELOCITIES` | `Real3` | particle | yes | m/s |
+| `PARTICLE_IS_ACTIVE` | `bool` | particle | yes | false once it left the domain (the original's `PARTICLES_IS_ACTIVE_FLAG`) |
+| `NUMBER_OF_NEIGHBORS` | `int32` | particle | yes | all its neighbors |
+| `PARTICLE_CALCULATED_DENSITIES` | `Real` | particle | yes | kg/m³ |
+| `SPH_KERNEL_SUM` | `Real` | particle | no | 1/m³ |
+| `PARTICLE_NEIGHBORS_COUNT` | `int32` | particle | no | pairs the particle is home of |
+| `INDEX_OF_FIRST_PARTICLE_NEIGHBOR` | `int32` | particle | no | where its pairs start |
+| `PARTICLE_CELL_INDEX` | `int32` | particle | no | its cell, -1 if removed |
+| `GRID_TO_PARTICLE_MAPPER` | `int32` | particle | no | the active particles sorted by cell |
+| `GRID_CELL_PARTICLE_COUNTS` | `int32` | grid | no | particles of the cell |
+| `GRID_CELL_FIRST_PARTICLE` | `int32` | grid | no | where they start in the mapper |
+| `PARTICLE_NEIGHBORS` | `NeighborsPair` | pairs | no | `home_id`, `near_id` (`data/neighbors_pair.h`) |
+| `PARTICLE_GROUP_SMOOTHING_LENGTHS` | `Real` | group | no | m, kernel factor × size |
+| `PARTICLE_GROUP_MASSES` | `Real` | group | no | kg, material density × size³ |
 
-> **TODO (docs):** new quantities `PARTICLE_CALCULATED_DENSITIES` (Real, saved),
-> `SPH_KERNEL_SUM` (Real, not saved) and `PARTICLE_GROUP_MASSES` (Real, per
-> group, not saved: material density x size^3, filled by
-> `enable_particle_group_quantities` with the smoothing lengths).
+`index_of(quantity)` is both its record number and its index in the data bag.
+To add a quantity: add it to `Quantity`, give it its row, and enable it where
+it is made; writing and reading the files need no change. A new C++ type also
+needs a `QuantityDataType`, its `data_type_of` / `CppTypeOf` and its HDF5 type.
 
-**For CUDA kernels.** As in the original (`launch_same_phase_pressure_filter`),
-a kernel gets `quantities.get_data_bag(RunMode::gpu)` (one device pointer) and
-finds a quantity at `data_bag[index_of(quantity)]`, or gets one array with
-`get_quantity<T>(quantity, RunMode::gpu)`. Data made on the CPU goes to the GPU
-with `copy_quantity_to_gpu`; the GPU data bag is re-sent to the device the next
-time it is asked for after a GPU copy was created or freed.
+**Managing them from the solver.** `resize_scope(scope, count)` gives every
+record of a scope the new size on each side it is on, filled with zeros (the
+data is not kept; the original's `reallocate_whole_scope_data`).
+`require_on(quantity, run_mode, user)` throws `std::logic_error`
+("`<user>: <NAME> is not on the CPU`") unless the quantity has data on that
+side, for what a step reads. `make_available_on(quantity, run_mode)` is for
+what a step writes: it enables the quantity there with zeros of its own type,
+or copies it from the other side, or leaves it.
 
-> **TODO (docs):** the steps no longer index the data bag by hand: they get a
-> `DataBag` (`kernels/data_bag.h`, a slim version of the original's
-> `DataBagHandler`) by value. `bag.get<Quantity::x>()` is typed from
-> `quantity_table` (`QuantityType<quantity>` in `data/quantities.h`), so a
-> wrong type does not compile; `is_active`, `group_of`, `smoothing_length_of`,
-> `mass_of` for a particle; `get_pair<Quantity::x>(pair)` (`Pair<T>{home,
-> neighbor}`, not `near`: a Windows macro), `mean_smoothing_length`, `distance`
-> for a pair; `atomic_add<T>` (atomicAdd on the GPU). Why not the original as
-> it was: no physics in it, no whole group/material structs copied per
-> particle, constants as step arguments instead of bag entries. On the solver
-> side, `QuantitiesManager::require_on(quantity, run_mode, user)` and
-> `make_available_on(quantity, run_mode)` replace the copies in each step file.
+**For CUDA kernels.** A kernel gets `quantities.get_data_bag(RunMode::gpu)` (one
+device pointer), or one array with `get_quantity<T>(quantity, RunMode::gpu)`.
+Data made on the CPU goes to the GPU with `copy_quantity_to_gpu`; the GPU data
+bag is re-sent to the device the next time it is asked for after a GPU copy was
+created or freed.
+
+The steps do not index the bag by hand: they receive a `DataBag`
+(`kernels/data_bag.h`, a slim version of the original's `DataBagHandler`) by
+value.
+
+- `bag.get<Quantity::x>()` returns the array, typed from `quantity_table`
+  (`QuantityType<quantity>`), so a wrong type does not compile.
+- For one particle: `is_active`, `group_of`, `smoothing_length_of`, `mass_of`.
+- For a pair of neighbors: `get_pair<Quantity::x>(pair)` (a `Pair<T>{home,
+  neighbor}`; not `near`, which `<windows.h>` defines as a macro),
+  `mean_smoothing_length(pair)` and `distance(pair)`.
+- `atomic_add(value, increment)` (outside the class) is `atomicAdd` on the GPU
+  and a plain add on the CPU, and returns the old value.
+
+Unlike the original's handler it holds no physics (that stays in the steps), it
+reads only the value needed (the per-group arrays, not a whole group or
+material struct per particle), and the constants of a step (timestep, kernel
+type) are arguments of the step, not entries of the bag.
 
 **Differences from the original, on purpose:** a record always owns its memory
 (the original could point a record at a caller's array, which could be freed
@@ -254,7 +272,8 @@ creates `folder/outputs`; read: it must exist). `write_output(quantities,
 index)` writes `output<index>.h5`: per scope a group (`PARTICLE_DATA`), per
 enabled quantity saved on disk a dataset of its type (`Real3` as the compound
 `x`, `y`, `z` of the original's `get_real3_hdf5_type`; `int16` as
-`NATIVE_INT16`; `bool` as `NATIVE_INT8`, 0 or 1, since HDF5 has no bool: signed
+`NATIVE_INT16`; `int32` as `NATIVE_INT32`; `NeighborsPair` as a compound
+`home_id`, `near_id`; `bool` as `NATIVE_INT8`, 0 or 1, since HDF5 has no bool: signed
 so that any integer dataset of another program converts to a byte that is 0
 only for 0, and the bytes read are then made 0 or 1, the only valid `bool`
 values), from the CPU copy (a quantity only on the GPU is refused: copy
@@ -296,8 +315,9 @@ original's `start_simulation`:
      largest speed counts only active ones (a removed particle would otherwise
      keep the timestep small with the speed it left with). The particles stay in
      the arrays: removing them only clears the flag;
-   - at an output time: GPU quantities saved on disk back to the CPU
-     (`copy_quantity_to_cpu`), then `write_output(time)` (the same routine as
+   - at an output time: the neighbor search and the density (both below, on the
+     side of the run mode), then the GPU quantities saved on disk back to the
+     CPU (`copy_quantity_to_cpu`), then `write_output(time)` (the same routine as
      the initialization: `output<n>.h5` and the whole `timeset.h5`), then
      `on_output(progress)`, which can return false to stop.
 4. In GPU mode the quantities come back to the CPU at the end, so
@@ -312,8 +332,8 @@ loop, joined by the `LAUNCH_SOLUTION_STEP` macro. Here a step is a struct with
 and `launch_for_each_particle<Step>(name, run_mode, count, arguments...)`
 (`kernels/for_each_particle.cuh`, a template) runs it in a CUDA kernel of
 `threads_per_block` (256) threads per block, or in a loop on the CPU; a CUDA
-error throws with the step's name. The step finds its quantities in the data
-bag (`data_bag[index_of(quantity)]`), as the original's `DataBagHandler`. The
+error throws with the step's name. The same launch runs over particles, cells
+or pairs. A step finds its quantities through its `DataBag` (above). The
 largest speed is a reduction over the particle indices (it reads the velocity
 and the active flag from the data bag): on the GPU `thrust::transform_reduce`
 over a `counting_iterator` (thrust comes with CUDA), on the CPU a loop. The kernels are the library `ppg_kernels`
@@ -321,33 +341,6 @@ over a `counting_iterator` (thrust comes with CUDA), on the CPU a loop. The kern
 so device code can call `index_of`); `kernels/particle_motion.h` is plain C++,
 so the solver includes it without CUDA syntax. Lint skips `.cu`/`.cuh` files.
 The CPU loop is not parallel yet (the original used OpenMP).
-
-> **TODO (docs):** document the neighbor search (`solver/neighbor_search.h`,
-> `kernels/neighbor_search.h/.cu`), from the original's `neighbors_search_sph`:
-> one list (no boundary particles yet); grid around the active particles
-> (`launch_active_particles_bounds`, `make_neighbor_grid`: cells of the largest
-> reach, enlarged above max(4096, 4 x particles) cells); counting sort of the
-> particles by cell (count per cell, exclusive scan, place with an atomic
-> cursor) instead of the original's dense mapper with a max per cell; count the
-> pairs per home, exclusive scan into `INDEX_OF_FIRST_PARTICLE_NEIGHBOR`, grow
-> `PARTICLE_NEIGHBORS_DATA` if needed, store; home = larger smoothing length,
-> or lower index within 0.1%; `NUMBER_OF_NEIGHBORS` = both particles of every
-> pair (atomic adds on the GPU). Called in `initialize()` (CPU) and before every
-> output of `start_simulation` (run mode). Tests: `tests/test_neighbor_search.cpp`
-> (brute force comparison on CPU and GPU, lattice of 80 neighbors).
-
-> **TODO (docs):** document the density (`solver/sph_density.h`,
-> `kernels/sph_density.h/.cu`, `kernels/sph_kernel_function.h`), from the
-> original's `launch_calculate_sph_kernel_sum_step` and
-> `launch_calculate_density_massoud`: `calculate_kernel(r, h, kernel_type)` is
-> the 3D Wendland C2 (21/(256 pi h^3)) or quintic spline (1/(120 pi h^3)),
-> normalized; `calculate_particle_densities` sets `SPH_KERNEL_SUM` = W(0, h) of
-> each active particle, adds W(r, mean h) to both particles of every pair
-> (atomic adds on the GPU), then `PARTICLE_CALCULATED_DENSITIES` = kernel sum x
-> group mass. It uses the pairs of the last search
-> (`search_neighbors_and_calculate_densities` in the solver, in `initialize()`
-> and before every output). Tests: `tests/test_sph_density.cpp` (kernel
-> normalization, brute force comparison, lattice density about 1000 kg/m3).
 
 **In the window** (`MainWindow::start_simulation`, the **Start Simulation**
 button): a fresh solver gets the configuration of the document and the project
@@ -358,6 +351,64 @@ back from disk into a new `QuantitiesManager` and shown. Tests:
 `tests/test_timestep.cpp`, `tests/test_simulation.cpp` (each step and the
 whole simulation on the CPU and, when there is a CUDA device, on the GPU, the
 two compared; outputs at exact multiples; v = g t; stopping; errors).
+
+### The neighbor search
+
+`search_particle_neighbors(quantities, run_mode, kernel_type)`
+(`solver/neighbor_search.h`, steps in `kernels/neighbor_search.h/.cu`) is based
+on the original's `neighbors_search_sph`. There is one list of neighbors (no
+boundary or solid particles yet). Two active particles of smoothing lengths h1
+and h2 are neighbors when strictly closer than (h1 + h2) / 2 ×
+`support_radius_factor(kernel)` (Wendland 2, quintic 3). Removed particles have
+no neighbors and are nobody's neighbor.
+
+1. **Grid** around the active particles (`launch_active_particles_bounds`,
+   `make_neighbor_grid`): cubic cells of the largest reach, enlarged when there
+   would be more than max(4096, 4 × particles) of them (particles far apart
+   without a domain). The original's grid covered the domain, which is optional
+   here.
+2. **Particles sorted by cell** with a counting sort: count per cell, exclusive
+   scan into `GRID_CELL_FIRST_PARTICLE`, place each particle in
+   `GRID_TO_PARTICLE_MAPPER` with an atomic cursor. This replaces the original's
+   dense mapper with a maximum of particles per cell.
+3. **Pairs:** each particle counts the pairs it is home of, an exclusive scan
+   gives `INDEX_OF_FIRST_PARTICLE_NEIGHBOR` and the total, the pair scope grows
+   if needed, then the pairs are stored in `PARTICLE_NEIGHBORS`. Each pair is
+   stored once; its home is the particle of larger smoothing length, or of lower
+   index when they are the same within 0.1% (as the original).
+4. **`NUMBER_OF_NEIGHBORS`**: 1 for both particles of every pair.
+
+The grid and pair scopes only grow. It returns a `NeighborSearchSummary`
+(pairs, active particles, grid). Tests: `tests/test_neighbor_search.cpp` (the
+same pairs as comparing every one, on CPU and GPU; 80 neighbors in a lattice).
+
+### The density
+
+`calculate_particle_densities(quantities, run_mode, kernel_type,
+number_of_pairs)` (`solver/sph_density.h`, steps in `kernels/sph_density.h/.cu`)
+is based on the original's `launch_calculate_sph_kernel_sum_step` and
+`launch_calculate_density_massoud`, on the pairs of the last search:
+
+1. `SPH_KERNEL_SUM` = W(0, h) of each active particle, 0 if removed;
+2. for every pair, += W(r, (h1 + h2) / 2) for both particles;
+3. `PARTICLE_CALCULATED_DENSITIES` = kernel sum × `PARTICLE_GROUP_MASSES`.
+
+`calculate_kernel(r, h, kernel_type)` (`kernels/sph_kernel_function.h`, host and
+device) is the original's kernel in 3D only (the simulations here are 3D), with
+q = r / h:
+
+- Wendland C2, support 2 h: 21 / (256 π h³) (2 − q)⁴ (2q + 1);
+- quintic spline, support 3 h: 1 / (120 π h³) [(3 − q)⁵ − 6 (2 − q)⁵ +
+  15 (1 − q)⁵], each term only while its base is positive.
+
+Both are normalized. The original's 2D Wendland constant (0.108375, where 7/64
+is expected) is not ported.
+
+The solver calls the search and the density together
+(`search_neighbors_and_calculate_densities`), in `initialize()` (on the CPU) and
+before every output, not yet at every step. Tests: `tests/test_sph_density.cpp`
+(the kernels integrate to 1; the densities of a brute force sum; about
+1000 kg/m³ inside a lattice of water).
 
 ### Initialization: the particles of the volumetric sources
 
@@ -378,8 +429,11 @@ two compared; outputs at exact multiples; v = g t; stopping; errors).
    outwards. Overlapping sources make overlapping particles.
 2. **Register and copy.** `PARTICLE_DATA` gets the number of particles, then
    each helper array is copied into its quantity, on the CPU
-   (`enable_quantity_and_copy_from_source`).
-3. **Output of time zero.** The timeset is emptied and `write_output(0.0)`
+   (`enable_quantity_and_copy_from_source`). Every particle is active, and
+   `enable_particle_group_quantities` fills the smoothing length and the mass of
+   each particle group.
+3. **Neighbors and density** (above), on the CPU.
+4. **Output of time zero.** The timeset is emptied and `write_output(0.0)`
    writes `output0.h5` and `timeset.h5` = `{ 0 }`.
 
 `write_output(time)` is the one routine for every output: it appends `time` to
@@ -777,9 +831,9 @@ mapper plus actor per box.
 
 **Particles.** `set_particles(QuantitiesManager)` draws the particles of an
 output (the CPU copies of `PARTICLE_POSITIONS` and `PARTICLE_SIZES`; without
-sizes every sphere is `default_particle_diameter`; particles whose
-`PARTICLE_IS_ACTIVE` is false are left out, and `get_particle_count()` is the
-number shown) the VTK way for
+sizes every sphere is `default_particle_diameter`; removed particles are drawn
+too, where they left the domain, and `get_particle_count()` is the number of
+particles) the VTK way for
 many copies of one shape: one `vtkPolyData` with a point per particle and a
 `"diameter"` point array, one `vtkSphereSource` of diameter 1 (12 × 8 facets),
 and one `vtkGlyph3DMapper` (`SetScaleArray("diameter")`, scale by magnitude),
@@ -790,11 +844,6 @@ triangle on the CPU). The actor is built once per `set_particles` and re-added
 by `build_scene`, so edits do not rebuild it; only its opacity
 (`particles > visualization_settings > opacity`, read in `set_configuration`)
 is set again. `clear_particles()`, or quantities without positions, remove it.
-
-> **TODO (docs):** `set_particles` no longer leaves out particles whose
-> `PARTICLE_IS_ACTIVE` is false: every particle is a point, the flag is a point
-> array like the other quantities (1 or 0, for coloring), and
-> `get_particle_count()` is the number of particles. Fix the paragraph above.
 
 **Coloring the particles.** `set_particles` also copies every enabled quantity
 saved on disk into a point array of the same `vtkPolyData`, named after the
