@@ -81,6 +81,7 @@ void load(QuantitiesManager &quantities, const Particles &particles, RunMode run
             quantities.copy_quantity_to_gpu(quantity);
         }
     }
+    prepare_neighbor_search(quantities, run_mode);
 }
 
 // What the search found, read on the CPU
@@ -365,14 +366,13 @@ TEST_CASE("without active particles nobody has neighbors")
                       [](std::int32_t number) { return number == 0; }));
 }
 
-TEST_CASE("the search needs the positions, groups, active flags and smoothing lengths")
+TEST_CASE("preparing the search needs the positions, groups, active flags and lengths")
 {
     const Particles particles = lattice(2, 0.01);
     QuantitiesManager quantities;
     load(quantities, particles, RunMode::cpu);
     quantities.disable_quantity(Quantity::particle_group_smoothing_lengths);
-    CHECK_THROWS_AS(search_particle_neighbors(quantities, RunMode::cpu, KernelType::wendland),
-                    std::logic_error);
+    CHECK_THROWS_AS(prepare_neighbor_search(quantities, RunMode::cpu), std::logic_error);
 }
 
 TEST_CASE("the grid search finds the points within a radius, as comparing every pair")

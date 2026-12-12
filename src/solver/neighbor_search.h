@@ -22,11 +22,16 @@ struct NeighborSearchSummary
     NeighborGrid grid;               // the grid used
 };
 
-// Searches the neighbors of the particles of `quantities`, on the side of `run_mode`, where
-// PARTICLE_POSITIONS, PARTICLE_GROUP_IDS, PARTICLE_IS_ACTIVE and
-// PARTICLE_GROUP_SMOOTHING_LENGTHS must be (std::logic_error otherwise). Removed particles
-// (PARTICLE_IS_ACTIVE false) are left out: they have no neighbors and are nobody's neighbor.
-// Enables the other quantities of the search on that side when they are not, and resizes
-// GRID_DATA and PARTICLE_NEIGHBORS_DATA when they are too small (they only grow).
+// Before the first search of a run, once: checks that PARTICLE_POSITIONS, PARTICLE_GROUP_IDS and
+// PARTICLE_IS_ACTIVE are on the side of `run_mode` and PARTICLE_GROUP_SMOOTHING_LENGTHS there
+// and on the CPU (std::logic_error otherwise), and that there are not more particles than a pair
+// can name (std::runtime_error); then makes the arrays of the search be on that side.
+void prepare_neighbor_search(QuantitiesManager &quantities, RunMode run_mode);
+
+// Searches the neighbors of the particles of `quantities`, on the side of `run_mode`. It runs
+// during the simulation, so it does not check its quantities: prepare_neighbor_search does, once,
+// before. Removed particles (PARTICLE_IS_ACTIVE false) are left out: they have no neighbors and
+// are nobody's neighbor. Resizes GRID_DATA and PARTICLE_NEIGHBORS_DATA when they are too small
+// (they only grow).
 NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, RunMode run_mode,
                                                 KernelType kernel_type);

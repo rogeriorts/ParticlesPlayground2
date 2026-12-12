@@ -10,14 +10,10 @@ namespace
 {
 constexpr auto largest_index = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
 
-// The largest smoothing length of the groups (from the CPU copy, made if there is none)
+// The largest smoothing length of the groups, from the CPU copy
 Real largest_smoothing_length(QuantitiesManager &quantities)
 {
     const std::size_t groups = quantities.get_scope_size(QuantityScope::particle_group_data);
-    if (!quantities.is_on(Quantity::particle_group_smoothing_lengths, RunMode::cpu))
-    {
-        quantities.copy_quantity_to_cpu(Quantity::particle_group_smoothing_lengths);
-    }
     const Real *lengths =
         quantities.get_quantity<Real>(Quantity::particle_group_smoothing_lengths, RunMode::cpu);
     Real largest = 0;
@@ -29,8 +25,7 @@ Real largest_smoothing_length(QuantitiesManager &quantities)
 }
 } // namespace
 
-NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, RunMode run_mode,
-                                                KernelType kernel_type)
+void prepare_neighbor_search(QuantitiesManager &quantities, RunMode run_mode)
 {
     for (const Quantity quantity : {
              Quantity::particle_positions,
@@ -41,8 +36,10 @@ NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, R
     {
         quantities.require_on(quantity, run_mode, "neighbor search");
     }
-    const std::size_t number_of_particles = quantities.get_scope_size(QuantityScope::particle_data);
-    if (number_of_particles > largest_index)
+    // the grid is sized from them on the CPU
+    quantities.require_on(Quantity::particle_group_smoothing_lengths, RunMode::cpu,
+                          "neighbor search");
+    if (quantities.get_scope_size(QuantityScope::particle_data) > largest_index)
     {
         throw std::runtime_error("neighbor search: there can be at most 2147483647 particles");
     }
@@ -59,7 +56,12 @@ NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, R
     {
         quantities.make_available_on(quantity, run_mode);
     }
+}
 
+NeighborSearchSummary search_particle_neighbors(QuantitiesManager &quantities, RunMode run_mode,
+                                                KernelType kernel_type)
+{
+    const std::size_t number_of_particles = quantities.get_scope_size(QuantityScope::particle_data);
     NeighborSearchSummary summary;
     void **data_bag = quantities.get_data_bag(run_mode);
     launch_reset_number_of_neighbors_step(data_bag, run_mode, number_of_particles);

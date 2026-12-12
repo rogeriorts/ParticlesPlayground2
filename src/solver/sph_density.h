@@ -15,9 +15,14 @@
 // must be up to date: `number_of_pairs` is NeighborSearchSummary::number_of_pairs. Removed
 // particles (PARTICLE_IS_ACTIVE false) have a kernel sum and a density of 0.
 //
-// PARTICLE_POSITIONS, PARTICLE_GROUP_IDS, PARTICLE_IS_ACTIVE, PARTICLE_GROUP_SMOOTHING_LENGTHS,
-// PARTICLE_GROUP_MASSES and, with pairs, PARTICLE_NEIGHBORS must be on the side of `run_mode`
-// (std::logic_error otherwise). SPH_KERNEL_SUM and PARTICLE_CALCULATED_DENSITIES are enabled
-// there when they are not.
+// Before the first density of a run, once: checks that PARTICLE_POSITIONS, PARTICLE_GROUP_IDS,
+// PARTICLE_IS_ACTIVE, PARTICLE_GROUP_SMOOTHING_LENGTHS and PARTICLE_GROUP_MASSES are on the side
+// of `run_mode` (std::logic_error otherwise), then makes SPH_KERNEL_SUM and
+// PARTICLE_CALCULATED_DENSITIES be there.
+void prepare_particle_densities(QuantitiesManager &quantities, RunMode run_mode);
+
+// The densities, on the side of `run_mode`. It runs during the simulation, so it does not check
+// its quantities: prepare_particle_densities (and prepare_neighbor_search, for
+// PARTICLE_NEIGHBORS) do, once, before.
 void calculate_particle_densities(QuantitiesManager &quantities, RunMode run_mode,
                                   KernelType kernel_type, std::size_t number_of_pairs);
