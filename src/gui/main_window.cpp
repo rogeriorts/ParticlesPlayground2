@@ -2241,7 +2241,10 @@ bool MainWindow::initialize_simulation()
             written.get_timeset_path().string() + "; read back: " + std::to_string(read) +
             " particles, timeset of " + std::to_string(times.size()) + " output(s)" +
             (times.empty() ? std::string()
-                           : ", output 0 at t = " + std::to_string(times[0]) + " s"));
+                           : ", output 0 at t = " + std::to_string(times[0]) + " s") +
+            "; " + std::to_string(read_back.get_scope_size(QuantityScope::triangle_data)) +
+            " triangles and " +
+            std::to_string(read_back.get_scope_size(QuantityScope::vertex_data)) + " vertices");
         if (read != created || times.size() != 1 || times[0] != 0.0)
         {
             show_error(tr("Initialize Simulation: the files read back differ from what was "

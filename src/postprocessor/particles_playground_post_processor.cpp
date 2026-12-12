@@ -335,7 +335,8 @@ void ParticlesPlaygroundPostProcessor::set_particles(const QuantitiesManager &qu
                 values->SetValue(
                     id, quantities.get_quantity<std::int32_t>(info.quantity, RunMode::cpu)[index]);
                 break;
-            case QuantityDataType::neighbors_pair: // not a quantity of the particles
+            case QuantityDataType::neighbors_pair: // not quantities of the particles
+            case QuantityDataType::int3:
                 break;
             }
         }

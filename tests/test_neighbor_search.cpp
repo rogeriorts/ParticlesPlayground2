@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cuda_runtime_api.h>
 #include <solver/neighbor_search.h>
+#include <solver/vertex_search.h>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -372,4 +373,45 @@ TEST_CASE("the search needs the positions, groups, active flags and smoothing le
     quantities.disable_quantity(Quantity::particle_group_smoothing_lengths);
     CHECK_THROWS_AS(search_particle_neighbors(quantities, RunMode::cpu, KernelType::wendland),
                     std::logic_error);
+}
+
+TEST_CASE("the grid search finds the points within a radius, as comparing every pair")
+{
+    FixedSequence random;
+    std::vector<Real3> points;
+    for (int index = 0; index < 300; ++index)
+    {
+        const Real x = random.next();
+        const Real y = random.next();
+        const Real z = random.next();
+        points.push_back(vector(x, y, z));
+    }
+    points.push_back(points.front()); // the same point twice
+    const Real radius = GENERATE(0.01, 0.15, 2.0);
+
+    std::vector<std::pair<int, int>> expected;
+    for (int a = 0; a < static_cast<int>(points.size()); ++a)
+    {
+        for (int b = a + 1; b < static_cast<int>(points.size()); ++b)
+        {
+            const Real3 between = points.at(a) - points.at(b);
+            if (dot_product(between) <= radius * radius)
+            {
+                expected.emplace_back(a, b);
+            }
+        }
+    }
+    const std::vector<NeighborsPair> found = search_points_within(points, radius);
+    CHECK(sorted_pairs(found) == expected);
+    CHECK(std::all_of(found.begin(), found.end(),
+                      [](const NeighborsPair &pair) { return pair.home_id < pair.near_id; }));
+}
+
+TEST_CASE("points exactly at the radius are neighbors, and no point has none")
+{
+    const std::vector<Real3> points{vector(0, 0, 0), vector(0.5, 0, 0)};
+    CHECK(search_points_within(points, 0.5).size() == 1);
+    CHECK(search_points_within(points, 0.49).empty());
+    CHECK(search_points_within({}, 1.0).empty());
+    CHECK_THROWS_AS(search_points_within(points, 0), std::invalid_argument);
 }

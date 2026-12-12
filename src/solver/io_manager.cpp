@@ -35,6 +35,16 @@ H5::CompType neighbors_pair_type()
     return type;
 }
 
+// An int3 as the compound { x, y, z }
+H5::CompType int3_type()
+{
+    H5::CompType const type(sizeof(int3));
+    type.insertMember("x", HOFFSET(int3, x), H5::PredType::NATIVE_INT);
+    type.insertMember("y", HOFFSET(int3, y), H5::PredType::NATIVE_INT);
+    type.insertMember("z", HOFFSET(int3, z), H5::PredType::NATIVE_INT);
+    return type;
+}
+
 // Calls `action` with the HDF5 type, in memory and in the file, of a quantity type. The type
 // is passed by reference: a CompType copied into a DataType would lose its compound part.
 template <class Action> void with_hdf5_type(QuantityDataType type, Action action)
@@ -61,6 +71,9 @@ template <class Action> void with_hdf5_type(QuantityDataType type, Action action
     case QuantityDataType::neighbors_pair:
         action(neighbors_pair_type());
         return;
+    case QuantityDataType::int3:
+        action(int3_type());
+        return;
     }
     throw std::logic_error("io manager: unknown data type");
 }
@@ -73,6 +86,7 @@ H5T_class_t hdf5_class(QuantityDataType type)
         return H5T_FLOAT;
     case QuantityDataType::real3:
     case QuantityDataType::neighbors_pair:
+    case QuantityDataType::int3:
         return H5T_COMPOUND;
     case QuantityDataType::int16:
     case QuantityDataType::boolean:
@@ -301,27 +315,8 @@ void PlaygroundIOManager::read_output(int index, QuantitiesManager &quantities) 
                         throw std::runtime_error("the datasets of " + scope_name +
                                                  " do not have the same length");
                     }
-                    switch (info.data_type)
-                    {
-                    case QuantityDataType::real:
-                        quantities.enable_quantity<Real>(info.quantity, RunMode::cpu);
-                        break;
-                    case QuantityDataType::real3:
-                        quantities.enable_quantity<Real3>(info.quantity, RunMode::cpu);
-                        break;
-                    case QuantityDataType::int16:
-                        quantities.enable_quantity<std::int16_t>(info.quantity, RunMode::cpu);
-                        break;
-                    case QuantityDataType::boolean:
-                        quantities.enable_quantity<bool>(info.quantity, RunMode::cpu);
-                        break;
-                    case QuantityDataType::int32:
-                        quantities.enable_quantity<std::int32_t>(info.quantity, RunMode::cpu);
-                        break;
-                    case QuantityDataType::neighbors_pair:
-                        quantities.enable_quantity<NeighborsPair>(info.quantity, RunMode::cpu);
-                        break;
-                    }
+                    // enabled with zeros, of its type, then read
+                    quantities.make_available_on(info.quantity, RunMode::cpu);
                     if (length > 0)
                     {
                         void *destination =

@@ -5,6 +5,7 @@
 #include <solver/neighbor_search.h>
 #include <solver/sph_density.h>
 #include <solver/timestep.h>
+#include <solver/triangle_mesh.h>
 #include <solver/volumetric_source_filling.h>
 
 #include <algorithm>
@@ -117,6 +118,7 @@ void ParticlesPlaygroundSolver::initialize()
                                                     helper.particle_velocities, RunMode::cpu);
     enable_all_particles_active(quantities);
     enable_particle_group_quantities();
+    enable_geometry_quantities();
 
     // 3. the neighbors and the densities (the data is on the CPU)
     search_neighbors_and_calculate_densities(RunMode::cpu);
@@ -125,6 +127,28 @@ void ParticlesPlaygroundSolver::initialize()
     timeset.clear();
     write_output(0.0);
     initialized = true;
+}
+
+void ParticlesPlaygroundSolver::enable_geometry_quantities()
+{
+    std::vector<std::vector<Triangle>> geometries;
+    for (const GeometryDefinition &geometry : configuration.get_geometries())
+    {
+        geometries.push_back(import_geometry(geometry_file_path(geometry, geometry_folder),
+                                             geometry.get_maximum_edge_size())
+                                 .triangles);
+    }
+    const TriangleMesh mesh = make_geometry_mesh(geometries);
+    if (mesh.triangles.empty())
+    {
+        return;
+    }
+    quantities.set_scope_size(QuantityScope::triangle_data, mesh.triangles.size());
+    quantities.set_scope_size(QuantityScope::vertex_data, mesh.vertices.size());
+    quantities.enable_quantity_and_copy_from_source(Quantity::triangles, mesh.triangles,
+                                                    RunMode::cpu);
+    quantities.enable_quantity_and_copy_from_source(Quantity::vertex_coordinates, mesh.vertices,
+                                                    RunMode::cpu);
 }
 
 void ParticlesPlaygroundSolver::enable_particle_group_quantities()

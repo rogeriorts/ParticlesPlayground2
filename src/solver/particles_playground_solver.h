@@ -103,7 +103,8 @@ class ParticlesPlaygroundSolver
     //      solver/volumetric_source_filling.h: the lattice of the size of its particle group,
     //      from its seed point to the faces of its box region),
     //   2. PARTICLE_DATA gets the number of particles, and each array is copied into its
-    //      quantity (PARTICLE_POSITIONS, PARTICLE_SIZES, PARTICLE_GROUP_IDS) on the CPU,
+    //      quantity (PARTICLE_POSITIONS, PARTICLE_SIZES, PARTICLE_GROUP_IDS) on the CPU, and the
+    //      triangles of the geometries into TRIANGLES and VERTEX_COORDINATES,
     //   (before them, the original and the simulation geometry of every geometry are stored in
     //   the project folder, store_project_geometries; a geometry that cannot be imported is a
     //   std::runtime_error)
@@ -174,6 +175,9 @@ class ParticlesPlaygroundSolver
   private:
     // Step 1 of initialize(): the particles of every volumetric source, on the helper arrays
     void initialize_volumetric_sources(ParticleInitializationHelper &helper) const;
+    // TRIANGLE_DATA and VERTEX_DATA: the simulation triangles of the geometries, in their order,
+    // with their vertices (make_geometry_mesh), on the CPU. Nothing without geometries.
+    void enable_geometry_quantities();
     // PARTICLE_GROUP_DATA gets one entry per particle group, PARTICLE_GROUP_SMOOTHING_LENGTHS
     // their smoothing lengths (for the search) and PARTICLE_GROUP_MASSES the mass of one of
     // their particles, density of the material x size^3 (for the density), on the CPU
