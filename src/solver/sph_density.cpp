@@ -2,10 +2,7 @@
 
 #include <kernels/sph_density.h>
 
-#include <stdexcept>
-
-void calculate_particle_densities(QuantitiesManager &quantities, RunMode run_mode,
-                                  KernelType kernel_type, std::size_t number_of_pairs)
+void prepare_particle_densities(QuantitiesManager &quantities, RunMode run_mode)
 {
     for (const Quantity quantity : {
              Quantity::particle_positions,
@@ -17,17 +14,13 @@ void calculate_particle_densities(QuantitiesManager &quantities, RunMode run_mod
     {
         quantities.require_on(quantity, run_mode, "density");
     }
-    if (number_of_pairs > 0)
-    {
-        quantities.require_on(Quantity::particle_neighbors, run_mode, "density");
-        if (number_of_pairs > quantities.get_scope_size(QuantityScope::particle_neighbors_data))
-        {
-            throw std::logic_error("density: more pairs than PARTICLE_NEIGHBORS holds");
-        }
-    }
     quantities.make_available_on(Quantity::sph_kernel_sum, run_mode);
     quantities.make_available_on(Quantity::particle_calculated_densities, run_mode);
+}
 
+void calculate_particle_densities(QuantitiesManager &quantities, RunMode run_mode,
+                                  KernelType kernel_type, std::size_t number_of_pairs)
+{
     const std::size_t number_of_particles = quantities.get_scope_size(QuantityScope::particle_data);
     void **data_bag = quantities.get_data_bag(run_mode);
     launch_initialize_kernel_sum_step(data_bag, run_mode, number_of_particles, kernel_type);

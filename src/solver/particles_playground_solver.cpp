@@ -121,6 +121,7 @@ void ParticlesPlaygroundSolver::initialize()
     enable_geometry_quantities();
 
     // 3. the neighbors and the densities (the data is on the CPU)
+    check_and_prepare_simulation(RunMode::cpu);
     search_neighbors_and_calculate_densities(RunMode::cpu);
 
     // 4. written to disk as the output of time zero
@@ -186,6 +187,12 @@ void ParticlesPlaygroundSolver::enable_particle_group_quantities()
                                                     smoothing_lengths, RunMode::cpu);
     quantities.enable_quantity_and_copy_from_source(Quantity::particle_group_masses, masses,
                                                     RunMode::cpu);
+}
+
+void ParticlesPlaygroundSolver::check_and_prepare_simulation(RunMode run_mode)
+{
+    prepare_neighbor_search(quantities, run_mode);
+    prepare_particle_densities(quantities, run_mode);
 }
 
 void ParticlesPlaygroundSolver::search_neighbors_and_calculate_densities(RunMode run_mode)
@@ -267,7 +274,6 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
     }
     enable_particle_group_quantities();
     timeset = {times.front()};
-    initialized = true;
 
     // 2. on the GPU, every quantity goes to the device
     const RunMode run_mode = configuration.get_run_mode();
@@ -275,6 +281,8 @@ ParticlesPlaygroundSolver::start_simulation(const SimulationProgressCallback &on
     {
         copy_quantities(quantities, RunMode::gpu);
     }
+    check_and_prepare_simulation(run_mode); // before the first step
+    initialized = true;
     void **data_bag = quantities.get_data_bag(run_mode);
 
     // 3. the loop

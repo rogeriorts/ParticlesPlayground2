@@ -382,6 +382,13 @@ The grid and pair scopes only grow. It returns a `NeighborSearchSummary`
 (pairs, active particles, grid). Tests: `tests/test_neighbor_search.cpp` (the
 same pairs as comparing every one, on CPU and GPU; 80 neighbors in a lattice).
 
+> **TODO (docs):** the steps that run during a simulation no longer check their
+> quantities. `prepare_neighbor_search` and `prepare_particle_densities` check
+> the inputs and make the work arrays once; the solver calls both from
+> `check_and_prepare_simulation(run_mode)`, at the start of `start_simulation`
+> and in `initialize()`. Only what depends on the particles stays in the steps
+> (growing the grid and pair scopes). A new step adds its `prepare_...` there.
+
 ### The density
 
 `calculate_particle_densities(quantities, run_mode, kernel_type,

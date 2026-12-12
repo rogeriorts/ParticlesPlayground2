@@ -182,6 +182,10 @@ class ParticlesPlaygroundSolver
     // their smoothing lengths (for the search) and PARTICLE_GROUP_MASSES the mass of one of
     // their particles, density of the material x size^3 (for the density), on the CPU
     void enable_particle_group_quantities();
+    // Everything the steps of a run need, checked and made once, on the side of `run_mode`,
+    // before the first of them: the steps themselves do not check (std::logic_error for a
+    // missing quantity, std::runtime_error for too many particles)
+    void check_and_prepare_simulation(RunMode run_mode);
     // The neighbor search, then the densities from its pairs, on the side of `run_mode`
     void search_neighbors_and_calculate_densities(RunMode run_mode);
 

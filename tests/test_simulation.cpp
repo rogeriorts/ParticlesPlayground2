@@ -455,3 +455,24 @@ TEST_CASE("a second run starts again from output 0")
     CHECK(second.outputs_written == 5);
     CHECK(solver.get_io_manager().read_timeset().size() == 6);
 }
+
+TEST_CASE("a missing quantity stops the simulation at its start, not at its first output")
+{
+    ParticlesPlaygroundSolver solver;
+    initialize(solver, falling_column(RunMode::cpu), "missing_quantity");
+    // an output of time zero without the particle groups: only the neighbor search needs them
+    solver.get_quantities().disable_quantity(Quantity::particle_group_ids);
+    solver.get_io_manager().write_output(solver.get_quantities(), 0);
+
+    int outputs = 0;
+    CHECK_THROWS_AS(solver.start_simulation(
+                        [&outputs](const SimulationProgress &)
+                        {
+                            ++outputs;
+                            return true;
+                        }),
+                    std::logic_error);
+    CHECK(outputs == 0);
+    CHECK(!solver.is_initialized());
+    CHECK(!std::filesystem::exists(solver.get_io_manager().get_output_path(1)));
+}

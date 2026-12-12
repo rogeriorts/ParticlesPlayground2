@@ -85,6 +85,8 @@ void load(QuantitiesManager &quantities, const Particles &particles, RunMode run
             quantities.copy_quantity_to_gpu(quantity);
         }
     }
+    prepare_neighbor_search(quantities, run_mode);
+    prepare_particle_densities(quantities, run_mode);
 }
 
 // The neighbor search then the density, read on the CPU
@@ -282,15 +284,11 @@ TEST_CASE("a particle without neighbors has its own kernel times its mass")
     CHECK(densities.at(2) == 0.0);
 }
 
-TEST_CASE("the density needs the masses of the particle groups")
+TEST_CASE("preparing the density needs the masses of the particle groups")
 {
     const Particles particles = water_lattice(2, 0.01, 1.3);
     QuantitiesManager quantities;
     load(quantities, particles, RunMode::cpu);
-    const NeighborSearchSummary summary =
-        search_particle_neighbors(quantities, RunMode::cpu, KernelType::wendland);
     quantities.disable_quantity(Quantity::particle_group_masses);
-    CHECK_THROWS_AS(calculate_particle_densities(quantities, RunMode::cpu, KernelType::wendland,
-                                                 summary.number_of_pairs),
-                    std::logic_error);
+    CHECK_THROWS_AS(prepare_particle_densities(quantities, RunMode::cpu), std::logic_error);
 }
